@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Европа 1939</title>
+<meta name="claude:search" content="Карта Европы 1939 года для глобальной стратегии с редактором сценариев. Видимая карта нейтральная, тёмно-зелёная с рельефом; под ней служебная карта провинций с уникальными цветами для кликов. В редакторе можно создать государство с названием, цветом и флагом и раздать ему провинции, в игре — выбрать страну.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&family=PT+Sans:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark;--bar:#0b1a14;--panel:#121c17;--panel2:#1a2a22;--ink:#e9eee9;--mut:#9fb0a4;--line:#2a3d33;--acc:#d94a38;--gold:#ffc93c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#0c2433;color:var(--ink);font:16px/1.5 "PT Sans",system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+header{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;padding:8px 14px;background:var(--bar);border-bottom:2px solid #000}
+h1{font:400 24px/1.05 "Russo One",sans-serif;margin:0}
+.date{color:var(--mut);font-size:15px}
+.tabs{display:flex;background:#00000055;border-radius:10px;padding:3px}
+.tabs button{border:0;background:none;color:var(--mut);font:700 15px "PT Sans",sans-serif;padding:8px 14px;border-radius:8px;cursor:pointer;min-height:40px}
+.tabs button.on{background:var(--panel2);color:var(--ink)}
+#me{margin-inline-start:auto;display:flex;align-items:center;gap:8px;font-size:15px}
+#me b{color:var(--gold)}
+.fl{width:30px;height:20px;border-radius:2px;box-shadow:0 0 0 1px #0008;flex:none;display:inline-block;background:#555;object-fit:cover}
+.fl.big{width:60px;height:40px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
+#wrap{position:relative;overflow:hidden;touch-action:none;cursor:grab;background:#0c2433}
+#wrap.drag{cursor:grabbing}#wrap.paint{cursor:crosshair}
+canvas{display:block;width:100%;height:100%}
+#tip{position:absolute;pointer-events:none;background:#08120de8;color:#fff;padding:5px 10px;border-radius:6px;font-size:14px;white-space:nowrap;display:none;transform:translate(14px,14px);box-shadow:0 2px 8px #0008}
+#tip small{color:var(--mut)}
+.layers{position:absolute;inset-inline-start:12px;top:12px;display:flex;gap:4px;flex-wrap:wrap;background:#08120dcc;padding:4px;border-radius:10px}
+.layers button{border:0;background:none;color:var(--mut);font:700 14px "PT Sans",sans-serif;padding:6px 10px;border-radius:7px;cursor:pointer;min-height:36px}
+.layers button.on{background:var(--panel2);color:var(--ink)}
+.zoom{position:absolute;inset-inline-start:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;height:44px;font:700 22px/1 "PT Sans",sans-serif;border-radius:8px;border:0;background:#08120dd9;color:#fff;cursor:pointer}
+.zoom button:hover{background:#1a2a22}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#banner{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:#08120df0;border:2px solid var(--gold);border-radius:12px;padding:8px 10px 8px 14px;display:none;align-items:center;gap:10px;max-width:calc(100% - 90px);flex-wrap:wrap;justify-content:center}
+#banner.on{display:flex}
+aside{background:var(--panel);border-inline-start:1px solid var(--line);overflow-y:auto;padding:18px}
+aside h2{font:400 24px/1.15 "Russo One",sans-serif;margin:0 0 6px;display:flex;gap:10px;align-items:center}
+h3{font-size:14px;margin:18px 0 8px;color:var(--mut);font-weight:700}
+.hint{color:var(--mut);margin:0 0 12px;font-size:15px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0}
+.facts dt{color:var(--mut)}.facts dd{margin:0;font-weight:700;display:flex;align-items:center;gap:8px}
+.sw{width:16px;height:16px;border-radius:3px;display:inline-block;box-shadow:0 0 0 1px #0008}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:5px 12px;min-height:34px;font:15px "PT Sans",sans-serif;cursor:pointer}
+.chip:hover{border-color:var(--mut)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--ink);font:700 16px "PT Sans",sans-serif;cursor:pointer;padding:8px 12px;text-align:center}
+.btn:hover{border-color:var(--mut)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.main{background:var(--acc);border-color:var(--acc);color:#fff;font:400 17px "Russo One",sans-serif}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#1a1a1a}
+.btn.warn{color:#ff9b8c}
+.btn.sm{width:auto;min-height:38px;margin:0;font-size:15px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.list{display:grid;gap:2px;margin-top:4px}
+.item{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:7px 8px;border-radius:8px;border:0;background:transparent;color:var(--ink);font:16px "PT Sans",sans-serif;text-align:start;cursor:pointer;min-height:44px;width:100%}
+.item:hover{background:var(--panel2)}
+.item span:last-child{color:var(--mut);font-size:14px}
+.back{border:0;background:none;color:var(--mut);font:15px "PT Sans",sans-serif;padding:4px 0;cursor:pointer;min-height:36px}
+label{display:block;font-size:14px;color:var(--mut);margin:12px 0 4px}
+input[type=text],select,textarea{width:100%;font:16px "PT Sans",sans-serif;color:var(--ink);background:#0b130f;border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px}
+textarea{min-height:120px;font:13px/1.4 ui-monospace,monospace;resize:vertical}
+input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-radius:8px;background:#0b130f;padding:2px;cursor:pointer}
+.cols{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.flagprev{display:flex;gap:14px;align-items:center;margin-top:10px}
+.note{color:var(--mut);font-size:13px;margin-top:20px;line-height:1.45}
+.idsw{font-family:ui-monospace,monospace;font-size:14px}
+@media(max-width:900px){
+ main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 44vh}
+ aside{border-inline-start:0;border-top:1px solid var(--line)}
+ h1{font-size:20px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Европа 1939</h1>
+  <span class="date" id="date">Август 1939</span>
+  <div class="tabs">
+    <button id="tGame" class="on">Игра</button>
+    <button id="tEdit">Редактор сценария</button>
+  </div>
+  <div id="me">Страна не выбрана</div>
+</header>
+<main>
+  <div id="wrap">
+    <canvas id="cv"></canvas>
+    <div id="tip"></div>
+    <div class="layers" id="layers"></div>
+    <div id="banner"></div>
+    <div class="zoom">
+      <button id="zin" aria-label="Приблизить">+</button>
+      <button id="zout" aria-label="Отдалить">−</button>
+      <button id="zfit" aria-label="Показать всю карту">⟲</button>
+    </div>
+  </div>
+  <aside id="side"><p class="hint">Загрузка карты…</p></aside>
+</main>
+<script src="map_data.js"></script>
+<script>
+{
+const D = window.MAP_DATA, [VX, VY, VW, VH] = D.view;
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), wrap = $('wrap'), side = $('side'), tip = $('tip');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY = 'eu1939.scenario', KEYME = 'eu1939.me';
+
+// ---------- провинции ----------
+const P = {}, byColor = new Map();
+for (const p of D.provinces) {
+  p.path = new Path2D(p.d);
+  P[p.id] = p;
+  byColor.set((p.rgb[0] << 16) | (p.rgb[1] << 8) | p.rgb[2], p.id);
+}
+const bgPath = new Path2D(D.background);
+
+// ---------- сценарий ----------
+const clone = o => JSON.parse(JSON.stringify(o));
+const validScen = s => !!s && Array.isArray(s.countries) && !!s.owners && typeof s.owners === 'object';
+let scen = null;
+try { scen = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!validScen(scen)) scen = clone(D.scenario);
+let me = null; try { me = localStorage.getItem(KEYME); } catch (e) {}
+const country = id => scen.countries.find(c => c.id === id);
+const ownerOf = pid => country(scen.owners[pid]);
+const provsOf = cid => Object.keys(scen.owners).filter(k => scen.owners[k] === cid).map(Number).filter(k => P[k]);
+const areaOf = cid => provsOf(cid).reduce((s, p) => s + P[p].area, 0);
+function save() { try { localStorage.setItem(KEY, JSON.stringify(scen)); } catch (e) {} }
+const undo = [];
+function snap() { undo.push(JSON.stringify(scen)); if (undo.length > 60) undo.shift(); }
+function doUndo() { if (!undo.length) return; scen = JSON.parse(undo.pop()); flagCache.clear(); save(); refresh(); }
+
+// ---------- флаги ----------
+const FLAG_TYPES = {plain:'Однотонный', h:'Горизонтальные полосы', v:'Вертикальные полосы', nordic:'Скандинавский крест', plus:'Прямой крест', swiss:'Швейцарский крест', star:'Звезда в углу', crescent:'Полумесяц со звездой', uk:'Британский', img:'Своя картинка'};
+const FLAG_DEFAULT = {plain: 1, h: 3, v: 3, nordic: 2, plus: 2, swiss: 2, star: 2, crescent: 2, uk: 3};
+const flagCache = new Map();
+function star(g, cx, cy, r) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .42 : r; g.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); }
+  g.closePath(); g.fill();
+}
+function drawFlag(g, w, h, f) {
+  const c = (f.colors && f.colors.length ? f.colors : ['#777777']), t = f.type;
+  g.fillStyle = c[0]; g.fillRect(0, 0, w, h);
+  if (t === 'h') c.forEach((col, i) => { g.fillStyle = col; g.fillRect(0, h * i / c.length, w, h / c.length + 1); });
+  else if (t === 'v') c.forEach((col, i) => { g.fillStyle = col; g.fillRect(w * i / c.length, 0, w / c.length + 1, h); });
+  else if (t === 'nordic') {
+    const x = w * .3, b = h * .2;
+    if (c[2]) { g.fillStyle = c[1]; g.fillRect(x - b * .6, 0, b * 2.2, h); g.fillRect(0, h / 2 - b * 1.1, w, b * 2.2); g.fillStyle = c[2]; }
+    else g.fillStyle = c[1] || '#fff';
+    g.fillRect(x, 0, b, h); g.fillRect(0, h / 2 - b / 2, w, b);
+  } else if (t === 'plus') { g.fillStyle = c[1] || '#fff'; const b = h * .2; g.fillRect(w / 2 - b / 2, 0, b, h); g.fillRect(0, h / 2 - b / 2, w, b); }
+  else if (t === 'swiss') { g.fillStyle = c[1] || '#fff'; const s = h * .6, b = s / 3.2; g.fillRect(w / 2 - b / 2, h / 2 - s / 2, b, s); g.fillRect(w / 2 - s / 2, h / 2 - b / 2, s, b); }
+  else if (t === 'star') { g.fillStyle = c[1] || '#ffd700'; star(g, w * .2, h * .27, h * .17); }
+  else if (t === 'crescent') {
+    g.fillStyle = c[1] || '#fff'; g.beginPath(); g.arc(w * .38, h / 2, h * .26, 0, 7); g.fill();
+    g.fillStyle = c[0]; g.beginPath(); g.arc(w * .43, h / 2, h * .21, 0, 7); g.fill();
+    g.fillStyle = c[1] || '#fff'; star(g, w * .6, h / 2, h * .11);
+  } else if (t === 'uk') {
+    const wh = c[1] || '#fff', rd = c[2] || '#c8102e';
+    g.strokeStyle = wh; g.lineWidth = h * .2; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke();
+    g.strokeStyle = rd; g.lineWidth = h * .07; g.stroke();
+    g.fillStyle = wh; g.fillRect(w / 2 - h * .17, 0, h * .34, h); g.fillRect(0, h * .33, w, h * .34);
+    g.fillStyle = rd; g.fillRect(w / 2 - h * .1, 0, h * .2, h); g.fillRect(0, h * .4, w, h * .2);
+  }
+}
+function flagURL(f) {
+  if (!f) return '';
+  if (f.type === 'img') return typeof f.src === 'string' && f.src.startsWith('data:image/') ? f.src : '';
+  const k = JSON.stringify(f);
+  if (!flagCache.has(k)) {
+    const c = document.createElement('canvas'); c.width = 90; c.height = 60;
+    drawFlag(c.getContext('2d'), 90, 60, f); flagCache.set(k, c.toDataURL());
+  }
+  return flagCache.get(k);
+}
+const flagImg = (cn, big) => cn ? `<img class="fl${big ? ' big' : ''}" alt="" src="${esc(flagURL(cn.flag))}">` : '<span class="fl"></span>';
+
+// ---------- две карты: видимый рельеф и служебная карта ID ----------
+const terrain = new Image(), idImg = new Image();
+let idPix = null, idCanvas = null, ready = false;
+terrain.onload = () => { ready = true; draw(); };
+idImg.onload = () => {
+  idCanvas = document.createElement('canvas'); idCanvas.width = idImg.width; idCanvas.height = idImg.height;
+  const g = idCanvas.getContext('2d', {willReadFrequently: true}); g.drawImage(idImg, 0, 0);
+  try { idPix = g.getImageData(0, 0, idCanvas.width, idCanvas.height).data; } catch (e) { buildIdFallback(); }
+  draw();
+};
+idImg.onerror = buildIdFallback;
+function buildIdFallback() { // если файл служебной карты недоступен — рисуем её из контуров
+  const s = D.idScale; idCanvas = document.createElement('canvas'); idCanvas.width = VW * s; idCanvas.height = VH * s;
+  const g = idCanvas.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#000'; g.fillRect(0, 0, idCanvas.width, idCanvas.height);
+  g.setTransform(s, 0, 0, s, -VX * s, -VY * s);
+  for (const p of D.provinces) { g.fillStyle = `rgb(${p.rgb})`; g.fill(p.path); }
+  idPix = g.getImageData(0, 0, idCanvas.width, idCanvas.height).data; draw();
+}
+terrain.src = 'terrain.jpg'; idImg.src = 'provinces.png';
+
+// точка карты -> пиксель служебной карты -> цвет -> номер провинции
+function pick(mx, my) {
+  if (!idPix) return null;
+  const s = D.idScale, w = idCanvas.width, h = idCanvas.height;
+  const x = Math.floor((mx - VX) * s), y = Math.floor((my - VY) * s);
+  if (x < 0 || y < 0 || x >= w || y >= h) return null;
+  const i = (y * w + x) * 4;
+  return byColor.get((idPix[i] << 16) | (idPix[i + 1] << 8) | idPix[i + 2]) || null;
+}
+
+// ---------- камера ----------
+let W = 0, H = 0, dpr = 1, k0 = 1, cam = {x: VX + VW / 2, y: VY + VH / 2, k: 1};
+function fit() { cam = {x: VX + VW / 2, y: VY + VH / 2, k: k0}; }
+function clamp() {
+  cam.k = Math.min(Math.max(cam.k, k0 * .8), k0 * 20);
+  cam.x = Math.min(Math.max(cam.x, VX), VX + VW); cam.y = Math.min(Math.max(cam.y, VY), VY + VH);
+}
+function resize() {
+  const r = wrap.getBoundingClientRect(); if (!r.width || !r.height) return;
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  const first = !W; W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  k0 = Math.min(W / VW, H / VH); if (first) fit(); clamp(); draw();
+}
+const toMap = (sx, sy) => [cam.x + (sx - W / 2) / cam.k, cam.y + (sy - H / 2) / cam.k];
+function zoomAt(f, sx, sy) {
+  const [ax, ay] = toMap(sx, sy); cam.k *= f; clamp();
+  const [bx, by] = toMap(sx, sy); cam.x += ax - bx; cam.y += ay - by; clamp(); draw();
+}
+
+// ---------- отрисовка ----------
+let layer = 'pol', mode = 'game', sel = null, hov = null, paint = null, form = null, panelView = null, raf = 0;
+function draw() { if (!raf) raf = requestAnimationFrame(render); }
+const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+function render() {
+  raf = 0;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0c2433'; ctx.fillRect(0, 0, W, H);
+  if (!ready) return;
+  const k = cam.k;
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - cam.x * k), dpr * (H / 2 - cam.y * k));
+  if (layer === 'id') {
+    ctx.imageSmoothingEnabled = false;
+    if (idCanvas) ctx.drawImage(idCanvas, VX, VY, VW, VH);
+    ctx.imageSmoothingEnabled = true;
+  } else {
+    ctx.drawImage(terrain, VX, VY, VW, VH);
+    ctx.fillStyle = 'rgba(30,30,28,.5)'; ctx.fill(bgPath);
+    if (layer === 'pol') for (const p of D.provinces) {
+      const c = ownerOf(p.id); if (!c) continue;
+      ctx.fillStyle = rgba(c.color, paint && c.id === paint ? .8 : .58); ctx.fill(p.path);
+    }
+    if (hov) { ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill(P[hov].path); }
+    ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8,14,10,.75)'; ctx.lineWidth = 1.1 / k;
+    for (const p of D.provinces) ctx.stroke(p.path);
+  }
+  const ring = (pid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(P[pid].path); };
+  if (mode === 'game' && me && layer !== 'id') for (const pid of provsOf(me)) ring(pid, '#ffc93c', 2.4);
+  if (paint) { ctx.setLineDash([4 / k, 3 / k]); for (const pid of provsOf(paint)) ring(pid, '#fff', 1.6); ctx.setLineDash([]); }
+  if (sel) ring(sel, '#fff', 2.6);
+  // подписи государств
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (layer !== 'pol') return;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const c of scen.countries) {
+    const ps = provsOf(c.id); if (!ps.length) continue;
+    let area = 0, big = P[ps[0]];
+    for (const pid of ps) { area += P[pid].area; if (P[pid].area > big.area) big = P[pid]; }
+    const fs = Math.min(30, Math.sqrt(area) * k / 6.5); if (fs < 10) continue;
+    const sx = (big.lx - cam.x) * k + W / 2, sy = (big.ly - cam.y) * k + H / 2;
+    if (sx < -300 || sx > W + 300 || sy < -60 || sy > H + 60) continue;
+    ctx.font = `${fs.toFixed(1)}px "Russo One", sans-serif`;
+    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(c.name, sx, sy);
+    ctx.fillStyle = '#fff'; ctx.fillText(c.name, sx, sy);
+  }
+}
+document.fonts && document.fonts.ready.then(draw);
+
+// ---------- мышь и касания ----------
+const ptr = new Map(); let moved = 0, pinch = 0;
+const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * .0015), ...local(e)); }, {passive: false});
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
+  if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptr.has(e.pointerId)) { hover(...local(e)); return; }
+  const prev = ptr.get(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptr.size === 1) {
+    const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > 5) { wrap.classList.add('drag'); tip.style.display = 'none'; }
+    cam.x -= dx / cam.k; cam.y -= dy / cam.k; clamp(); draw();
+  } else if (ptr.size === 2) {
+    const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); moved = 99;
+    if (pinch) zoomAt(d / pinch, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch = d;
+  }
+});
+const up = e => {
+  if (!ptr.has(e.pointerId)) return;
+  ptr.delete(e.pointerId); wrap.classList.remove('drag');
+  if (moved <= 5 && !ptr.size) clickMap(...toMap(...local(e)));
+  if (ptr.size < 2) pinch = 0;
+};
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; if (hov) { hov = null; draw(); } });
+function hover(sx, sy) {
+  const id = pick(...toMap(sx, sy));
+  if (id !== hov) { hov = id; draw(); }
+  if (!id) { tip.style.display = 'none'; return; }
+  const c = ownerOf(id);
+  tip.innerHTML = `${esc(P[id].name)}<br><small>${c ? esc(c.name) : 'Ничья земля'}</small>`;
+  tip.style.display = 'block'; tip.style.left = sx + 'px'; tip.style.top = sy + 'px';
+}
+function clickMap(mx, my) {
+  const id = pick(mx, my);
+  if (paint) {
+    if (!id) return;
+    snap();
+    if (scen.owners[id] === paint) delete scen.owners[id]; else scen.owners[id] = paint;
+    save(); sel = id; refresh(); return;
+  }
+  sel = id; form = null; panelView = null; refresh();
+}
+$('zin').onclick = () => zoomAt(1.5, W / 2, H / 2);
+$('zout').onclick = () => zoomAt(1 / 1.5, W / 2, H / 2);
+$('zfit').onclick = () => { fit(); draw(); };
+addEventListener('keydown', e => {
+  const typing = e.target.closest && e.target.closest('input,textarea,select');
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && mode === 'edit' && !typing) { e.preventDefault(); doUndo(); }
+  if (e.key === 'Escape' && paint) { paint = null; refresh(); }
+});
+const ro = new ResizeObserver(resize); ro.observe(wrap);
+
+// ---------- режимы и слои ----------
+$('tGame').onclick = () => setMode('game');
+$('tEdit').onclick = () => setMode('edit');
+function setMode(m) {
+  mode = m; paint = null; form = null; panelView = null;
+  if (m === 'game' && layer === 'id') layer = 'pol';
+  $('tGame').classList.toggle('on', m === 'game'); $('tEdit').classList.toggle('on', m === 'edit');
+  refresh();
+}
+$('layers').onclick = e => { const b = e.target.closest('[data-layer]'); if (b) { layer = b.dataset.layer; refresh(); } };
+
+// ---------- панель ----------
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+const provWord = n => `${n} ${plural(n, 'провинция', 'провинции', 'провинций')}`;
+const nbChips = pid => P[pid].nb.map(n => `<button class="chip" data-sel="${n}">${esc(P[n].name)}</button>`).join('') || '<span class="hint">Нет сухопутных соседей</span>';
+function countryList(attr) {
+  const cs = scen.countries.slice().sort((a, b) => areaOf(b.id) - areaOf(a.id));
+  if (!cs.length) return '<p class="hint">Государств пока нет.</p>';
+  return '<div class="list">' + cs.map(c => `<button class="item" ${attr}="${esc(c.id)}">${flagImg(c)}<span>${esc(c.name)}</span><span>${provWord(provsOf(c.id).length)}</span></button>`).join('') + '</div>';
+}
+
+function refresh() {
+  if (me && !country(me)) me = null;
+  $('title').textContent = scen.name || 'Без названия'; $('date').textContent = scen.date || '';
+  $('me').innerHTML = me ? `Вы играете за ${flagImg(country(me))}<b>${esc(country(me).name)}</b>` : (mode === 'game' ? 'Страна не выбрана' : '');
+  wrap.classList.toggle('paint', !!paint);
+  const pc = paint && country(paint), bn = $('banner');
+  bn.classList.toggle('on', !!pc);
+  bn.innerHTML = pc ? `${flagImg(pc)}<span>Провинции для «<b>${esc(pc.name)}</b>»: нажимайте на карту</span><button class="btn sm" id="bUndo">Отменить</button><button class="btn sm gold" id="bDone">Готово</button>` : '';
+  if (pc) { $('bDone').onclick = () => { paint = null; refresh(); }; $('bUndo').onclick = doUndo; }
+  const L = [['pol', 'Политическая'], ['ter', 'Рельеф']];
+  if (mode === 'edit') L.push(['id', 'Карта ID']);
+  $('layers').innerHTML = L.map(([k, n]) => `<button data-layer="${k}" class="${layer === k ? 'on' : ''}">${n}</button>`).join('');
+  side.innerHTML = mode === 'game' ? gamePanel() : editPanel();
+  bindPanel(); draw();
+}
+
+function gamePanel() {
+  if (sel) {
+    const p = P[sel], c = ownerOf(sel);
+    return `<button class="back" data-act="home">← Все государства</button>
+      <h2>${esc(p.name)}</h2>
+      <dl class="facts"><dt>Владелец</dt><dd>${c ? flagImg(c) + esc(c.name) : 'Ничья земля'}</dd></dl>
+      <h3>Соседние провинции</h3><div class="chips">${nbChips(sel)}</div>
+      ${c ? `<button class="btn main ${me === c.id ? 'gold' : ''}" data-play="${esc(c.id)}">${me === c.id ? 'Вы играете за это государство' : 'Играть за «' + esc(c.name) + '»'}</button>` : ''}`;
+  }
+  return `<h2>Выберите государство</h2>
+    <p class="hint">Нажмите на провинцию на карте или на государство в списке. Колесо мыши или щипок меняют масштаб.</p>
+    ${countryList('data-cty')}
+    <p class="note">Сценарий «${esc(scen.name)}». Государства и их границы меняются во вкладке «Редактор сценария».</p>`;
+}
+
+function editPanel() {
+  if (form) return formPanel();
+  if (panelView === 'io') return ioPanel();
+  if (sel) {
+    const p = P[sel], c = ownerOf(sel), others = scen.countries.filter(x => !c || x.id !== c.id);
+    return `<button class="back" data-act="home">← К сценарию</button>
+      <h2>${esc(p.name)}</h2>
+      <dl class="facts"><dt>Провинция</dt><dd>№ ${p.id}</dd>
+        <dt>Цвет на карте ID</dt><dd><span class="sw" style="background:rgb(${p.rgb})"></span><span class="idsw">${p.rgb.join(', ')}</span></dd>
+        <dt>Владелец</dt><dd>${c ? flagImg(c) + esc(c.name) : 'Ничья земля'}</dd></dl>
+      ${c ? `<button class="btn main" data-paint="${esc(c.id)}">Добавить провинции</button>
+             <div class="row2"><button class="btn" data-editc="${esc(c.id)}">Изменить государство</button><button class="btn warn" data-act="free">Освободить провинцию</button></div>`
+          : `<button class="btn main" data-act="new">Создать государство здесь</button>`}
+      ${others.length ? `<label for="give">Отдать провинцию государству</label><select id="give"><option value="">— выберите —</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` : ''}
+      <h3>Соседние провинции</h3><div class="chips">${nbChips(sel)}</div>`;
+  }
+  return `<h2>Сценарий</h2>
+    <label for="sName">Название</label><input type="text" id="sName" value="${esc(scen.name || '')}">
+    <label for="sDate">Дата начала</label><input type="text" id="sDate" value="${esc(scen.date || '')}">
+    <div class="row2"><button class="btn warn" data-act="clear">Очистить карту</button><button class="btn" data-act="default">Загрузить «Европа 1939»</button></div>
+    <div class="row2"><button class="btn" data-act="io">Экспорт и импорт</button><button class="btn" data-act="undo" ${undo.length ? '' : 'disabled'}>Отменить шаг</button></div>
+    <h3>Государства · ${scen.countries.length}</h3>
+    <p class="hint">Чтобы создать государство, нажмите на свободную провинцию на карте. Нажмите на государство в списке, чтобы изменить его.</p>
+    ${countryList('data-editc')}
+    <p class="note">Игрок видит нейтральную карту рельефа с цветами государств поверх неё. Клики считываются по служебной карте ID, где у каждой провинции свой уникальный цвет; посмотреть её можно кнопкой «Карта ID» над картой. Сейчас провинций ${D.provinces.length}: по одной на каждую страну в границах лета 1939 года. Источник границ: historical-basemaps (GPL-3.0), с правками.</p>`;
+}
+
+function formPanel() {
+  const f = form, fl = f.flag, isImg = fl.type === 'img';
+  return `<button class="back" data-act="cancel">← Отмена</button>
+    <h2>${f.id ? 'Государство' : 'Новое государство'}</h2>
+    <label for="fName">Название</label><input type="text" id="fName" value="${esc(f.name)}" placeholder="Например, Королевство Север" maxlength="60">
+    <label for="fColor">Цвет на карте</label><div class="cols"><input type="color" id="fColor" value="${esc(f.color)}"></div>
+    <label for="fType">Флаг</label><select id="fType">${Object.entries(FLAG_TYPES).map(([k, n]) => `<option value="${k}" ${fl.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    ${isImg ? `<label for="fFile">Картинка флага (PNG или JPEG)</label><input type="file" id="fFile" accept="image/png,image/jpeg,image/webp,image/gif">`
+      : `<label>Цвета флага</label><div class="cols">${fl.colors.map((c, i) => `<input type="color" data-fc="${i}" value="${esc(c)}" aria-label="Цвет ${i + 1}">`).join('')}
+         ${['h', 'v'].includes(fl.type) ? `<button class="btn sm" data-act="fcAdd" ${fl.colors.length >= 6 ? 'disabled' : ''}>+</button><button class="btn sm" data-act="fcDel" ${fl.colors.length <= 1 ? 'disabled' : ''}>−</button>` : ''}</div>`}
+    <div class="flagprev">${flagImg({flag: fl}, true)}<span class="hint" style="margin:0">Так флаг будет выглядеть в игре</span></div>
+    <button class="btn main" data-act="saveC">${f.id ? 'Сохранить' : 'Создать и выбрать провинции'}</button>
+    ${f.id ? `<button class="btn" data-paint="${esc(f.id)}">Выбрать провинции</button><button class="btn warn" data-act="delC">Удалить государство</button>` : ''}`;
+}
+
+function ioPanel() {
+  return `<button class="back" data-act="home">← К сценарию</button>
+    <h2>Экспорт и импорт</h2>
+    <label for="ioOut">Текущий сценарий в формате JSON</label><textarea id="ioOut" readonly>${esc(JSON.stringify(scen))}</textarea>
+    <button class="btn" data-act="copy">Скопировать</button>
+    <label for="ioIn">Вставьте сценарий, чтобы загрузить его</label><textarea id="ioIn" placeholder='{"name": "...", "countries": [...], "owners": {...}}'></textarea>
+    <label for="ioFile">или выберите файл .json</label><input type="file" id="ioFile" accept=".json,application/json">
+    <button class="btn main" data-act="import">Загрузить сценарий</button>
+    <p class="hint" id="ioMsg"></p>`;
+}
+
+let armed = null;
+function confirm2(btn, key, fn) { // нажать дважды для подтверждения
+  if (armed === key) { armed = null; fn(); return; }
+  armed = key; btn.textContent = 'Нажмите ещё раз для подтверждения';
+  setTimeout(() => { if (armed === key) { armed = null; refresh(); } }, 6000);
+}
+function newId(name) {
+  const base = (name || '').replace(/[^A-Za-zА-Яа-яЁё]/g, '').slice(0, 3).toUpperCase() || 'GOS';
+  let id = base, i = 2; while (country(id)) id = base + i++;
+  return id;
+}
+const randColor = () => '#' + [0, 0, 0].map(() => (60 + Math.floor(Math.random() * 170)).toString(16).padStart(2, '0')).join('');
+
+function bindPanel() {
+  const sN = $('sName'), sD = $('sDate'), give = $('give'), iof = $('ioFile');
+  if (sN) sN.oninput = () => { scen.name = sN.value; save(); $('title').textContent = scen.name; };
+  if (sD) sD.oninput = () => { scen.date = sD.value; save(); $('date').textContent = scen.date; };
+  if (give) give.onchange = () => { if (!give.value) return; snap(); scen.owners[sel] = give.value; save(); refresh(); };
+  if (iof) iof.onchange = () => { const f = iof.files[0]; if (f) f.text().then(t => { $('ioIn').value = t; }); };
+  if (!form) return;
+  $('fName').oninput = e => { form.name = e.target.value; };
+  $('fColor').oninput = e => { form.color = e.target.value; };
+  $('fType').onchange = e => {
+    const t = e.target.value, old = form.flag.colors || [form.color];
+    form.flag = t === 'img' ? {type: 'img', src: form.flag.src || ''} : {type: t, colors: Array.from({length: FLAG_DEFAULT[t]}, (_, i) => old[i] || (i ? '#ffffff' : form.color))};
+    refresh();
+  };
+  side.querySelectorAll('[data-fc]').forEach(inp => inp.oninput = () => { form.flag.colors[+inp.dataset.fc] = inp.value; side.querySelector('.flagprev img').src = flagURL(form.flag); });
+  const ff = $('fFile');
+  if (ff) ff.onchange = () => {
+    const file = ff.files[0]; if (!file) return;
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const c = document.createElement('canvas'); c.width = 90; c.height = 60; c.getContext('2d').drawImage(img, 0, 0, 90, 60); form.flag.src = c.toDataURL('image/png'); URL.revokeObjectURL(url); refresh(); };
+    img.src = url;
+  };
+}
+side.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.sel) { sel = +d.sel; refresh(); }
+  else if (d.cty) { sel = provsOf(d.cty)[0] || null; refresh(); }
+  else if (d.play) { me = d.play; try { localStorage.setItem(KEYME, me); } catch (e) {} refresh(); }
+  else if (d.paint) { paint = d.paint; form = null; refresh(); }
+  else if (d.editc) { form = clone(country(d.editc)); refresh(); }
+  else if (d.act) act(d.act, b);
+});
+
+function act(a, b) {
+  if (a === 'home') { sel = null; panelView = null; refresh(); }
+  else if (a === 'cancel') { form = null; refresh(); }
+  else if (a === 'undo') doUndo();
+  else if (a === 'io') { panelView = 'io'; sel = null; refresh(); }
+  else if (a === 'new') { const col = randColor(); form = {id: null, name: '', color: col, flag: {type: 'h', colors: [col, '#ffffff', '#222222']}, origin: sel}; refresh(); }
+  else if (a === 'free') { snap(); delete scen.owners[sel]; save(); refresh(); }
+  else if (a === 'fcAdd') { form.flag.colors.push('#ffffff'); refresh(); }
+  else if (a === 'fcDel') { form.flag.colors.pop(); refresh(); }
+  else if (a === 'saveC') {
+    const name = form.name.trim(); if (!name) { $('fName').placeholder = 'Введите название'; $('fName').focus(); return; }
+    snap();
+    const data = {name, color: form.color, flag: form.flag};
+    if (form.id) Object.assign(country(form.id), data);
+    else { const id = newId(name); scen.countries.push({id, ...data}); if (form.origin) scen.owners[form.origin] = id; paint = id; }
+    save(); form = null; refresh();
+  }
+  else if (a === 'delC') confirm2(b, 'del', () => {
+    snap(); const id = form.id;
+    scen.countries = scen.countries.filter(c => c.id !== id);
+    for (const k in scen.owners) if (scen.owners[k] === id) delete scen.owners[k];
+    save(); form = null; refresh();
+  });
+  else if (a === 'clear') confirm2(b, 'clear', () => { snap(); scen = {name: scen.name || 'Новый сценарий', date: scen.date || '', countries: [], owners: {}}; save(); sel = null; refresh(); });
+  else if (a === 'default') confirm2(b, 'def', () => { snap(); scen = clone(D.scenario); save(); sel = null; refresh(); });
+  else if (a === 'copy') navigator.clipboard.writeText(JSON.stringify(scen, null, 1)).then(() => { b.textContent = 'Скопировано'; }, () => { $('ioOut').select(); b.textContent = 'Выделите текст и скопируйте вручную'; });
+  else if (a === 'import') {
+    try {
+      const s = JSON.parse($('ioIn').value);
+      if (!validScen(s)) throw 0;
+      s.countries = s.countries.filter(c => c && typeof c.id === 'string' && typeof c.name === 'string')
+        .map(c => ({id: c.id, name: c.name, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#888888', flag: c.flag && typeof c.flag === 'object' ? c.flag : {type: 'plain', colors: ['#888888']}}));
+      snap(); scen = s; flagCache.clear(); save(); panelView = null; refresh();
+    } catch (e) { $('ioMsg').textContent = 'Не удалось прочитать сценарий: проверьте, что это JSON из экспорта.'; }
+  }
+}
+
+resize(); refresh();
+}
+</script>
+</body>
+</html>

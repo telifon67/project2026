@@ -118,7 +118,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
 {
 const D = window.MAP_DATA, [VX, VY, VW, VH] = D.view;
 const $ = id => document.getElementById(id);
-const cv = $('cv'), ctx = cv.getContext('2d'), wrap = $('wrap'), side = $('side'), tip = $('tip');
+const cv = $('cv'), ctx = cv.getContext('2d', {alpha: false}), wrap = $('wrap'), side = $('side'), tip = $('tip');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY = 'eu1939.scenario', KEYME = 'eu1939.me';
 
@@ -132,22 +132,27 @@ for (const p of D.provinces) {
 const bgPath = new Path2D(D.background);
 // Границы — общие участки контуров соседей (edges: b = 0 — берег). Path2D каждого участка строятся один раз,
 // группы «тонкие / толстые» пересобираются только при изменении владельцев (ownersVer).
-const EDGES = (D.edges || []).map(e => ({a: e.a, b: e.b, d: e.d}));
+const bboxOf = d => { // рамка пути «M x,y L x,y …»: [x0, y0, x1, y1]
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const m of d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)) { const x = +m[1], y = +m[2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+};
+for (const p of D.provinces) p.bb = bboxOf(p.d);
+const EDGES = (D.edges || []).map(e => ({a: e.a, b: e.b, d: e.d, path: new Path2D(e.d), bb: bboxOf(e.d)}));
+const provEdges = {}; // номер провинции → её участки границ (для подсветки поверх кэша)
+for (const e of EDGES) { (provEdges[e.a] = provEdges[e.a] || []).push(e); if (e.b) (provEdges[e.b] = provEdges[e.b] || []).push(e); }
 const coastPath = new Path2D(EDGES.filter(e => !e.b).map(e => e.d).join(''));
-let ownersVer = 0, grpVer = -1, thinPath = null, thickPath = null, labelCache = null;
+let ownersVer = 0, grpVer = -1, thinPath = null, thickPath = null, labelCache = null, labelVer = -1, borderVer = -1;
 const borderCache = new Map();
+const sameOwner = e => (scen.owners[e.a] || '') === (scen.owners[e.b] || '');
 function edgeGroups() {
   if (grpVer === ownersVer) return;
   let thin = '', thick = '';
-  for (const e of EDGES) {
-    if (!e.b) continue;
-    if ((scen.owners[e.a] || '') === (scen.owners[e.b] || '')) thin += e.d; else thick += e.d;
-  }
-  thinPath = new Path2D(thin); thickPath = new Path2D(thick);
-  borderCache.clear(); labelCache = null; grpVer = ownersVer;
+  for (const e of EDGES) if (e.b) { if (sameOwner(e)) thin += e.d; else thick += e.d; }
+  thinPath = new Path2D(thin); thickPath = new Path2D(thick); grpVer = ownersVer;
 }
 function borderOf(cid) { // контур государства: границы с другими владельцами и его берег
-  edgeGroups();
+  if (borderVer !== ownersVer) { borderCache.clear(); borderVer = ownersVer; }
   if (!borderCache.has(cid)) {
     let d = '';
     for (const e of EDGES) {
@@ -269,7 +274,7 @@ idImg.onload = () => {
   idCanvas = document.createElement('canvas'); idCanvas.width = idImg.width; idCanvas.height = idImg.height;
   const g = idCanvas.getContext('2d', {willReadFrequently: true}); g.drawImage(idImg, 0, 0);
   try { idPix = g.getImageData(0, 0, idCanvas.width, idCanvas.height).data; } catch (e) { buildIdFallback(); }
-  labelCache = null; draw();
+  labelCache = null; cache = null; draw();
 };
 idImg.onerror = buildIdFallback;
 function buildIdFallback() { // если файл служебной карты недоступен — рисуем её из контуров
@@ -307,7 +312,10 @@ function resize() {
 const toMap = (sx, sy) => [cam.x + (sx - W / 2) / cam.k, cam.y + (sy - H / 2) / cam.k];
 function zoomAt(f, sx, sy) {
   const [ax, ay] = toMap(sx, sy); cam.k *= f; clamp();
-  const [bx, by] = toMap(sx, sy); cam.x += ax - bx; cam.y += ay - by; clamp(); draw();
+  const [bx, by] = toMap(sx, sy); cam.x += ax - bx; cam.y += ay - by; clamp();
+  // пока идёт зум, кэш только растягивается; перерисовка — через 150 мс после последнего шага
+  zooming = true; clearTimeout(zoomTimer); zoomTimer = setTimeout(() => { zooming = false; draw(); }, ZOOM_SETTLE);
+  draw();
 }
 
 // ---------- отрисовка ----------
@@ -317,39 +325,123 @@ let tool = null, brushC = null;
 const multi = new Set();
 function draw() { if (!raf) raf = requestAnimationFrame(render); }
 const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+// Отрисовка через кэш. Рельеф, заливка и границы рисуются в offscreen canvas (кэш) для текущего масштаба
+// с запасом вокруг экрана; подписи стран — в маленькие картинки, по одной на подпись. Каждый кадр кэш только сдвигается
+// (перетаскивание) или растягивается (зум); полная перерисовка кэша — при смене масштаба (через 150 мс
+// после конца зума), слоя, размера окна или выхода за запас. При смене владельцев перерисовывается только
+// прямоугольник изменившихся провинций. Подсветка, выделение и обводки рисуются поверх кэша каждый кадр.
+const CACHE_MARGIN = .3, CACHE_DPR = 1.5, ZOOM_SETTLE = 150;
+let cache = null, zooming = false, zoomTimer = 0;
+const fillAlpha = c => tool && c.id === brushC ? .78 : .58;
+function cacheKey() { return [layer, layer !== 'id' && tool ? brushC : '', W, H, dpr].join('|'); }
+function cacheCtx(c) { const g = c.cv.getContext('2d', {alpha: false}); g.setTransform(c.s, 0, 0, c.s, -c.x0 * c.s, -c.y0 * c.s); return g; }
+// содержимое кэша в прямоугольнике r (ед. карты) или целиком
+function paintBase(c, g, r) {
+  const k = c.k, hit = bb => !r || (bb[0] <= r[2] && bb[2] >= r[0] && bb[1] <= r[3] && bb[3] >= r[1]);
+  if (r) { g.save(); g.beginPath(); g.rect(r[0], r[1], r[2] - r[0], r[3] - r[1]); g.clip(); }
+  g.fillStyle = '#0c2433'; g.fillRect(r ? r[0] : c.x0, r ? r[1] : c.y0, r ? r[2] - r[0] : c.cv.width / c.s, r ? r[3] - r[1] : c.cv.height / c.s);
+  if (layer === 'id') {
+    g.imageSmoothingEnabled = false; if (idCanvas) g.drawImage(idCanvas, VX, VY, VW, VH); g.imageSmoothingEnabled = true;
+  } else {
+    g.drawImage(terrain, VX, VY, VW, VH);
+    g.fillStyle = 'rgba(30,30,28,.5)'; g.fill(bgPath);
+    if (layer === 'pol' || layer === 'nb') for (const p of D.provinces) {
+      if (!hit(p.bb)) continue;
+      const cn = ownerOf(p.id); if (!cn) continue;
+      g.fillStyle = rgba(cn.color, fillAlpha(cn)); g.fill(p.path);
+    }
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    if (r) { // только участки в прямоугольнике
+      const thin = new Path2D(), coast = new Path2D(), thick = new Path2D();
+      for (const e of EDGES) if (hit(e.bb)) (!e.b ? coast : sameOwner(e) ? thin : thick).addPath(e.path);
+      strokeEdges(g, k, thin, coast, thick);
+    } else { edgeGroups(); strokeEdges(g, k, thinPath, coastPath, thickPath); }
+    if (layer === 'nb') {
+      g.strokeStyle = 'rgba(255,240,120,.85)'; g.lineWidth = 1 / k; g.stroke(neighbourPath());
+      g.fillStyle = '#ffe14d';
+      for (const p of D.provinces) { g.beginPath(); g.arc(p.lx, p.ly, 1.8 / k, 0, 7); g.fill(); }
+    }
+  }
+  if (r) g.restore();
+}
+function strokeEdges(g, k, thin, coast, thick) { // границы: толщина в пикселях экрана, от масштаба не зависит
+  g.strokeStyle = 'rgba(12,20,16,.32)'; g.lineWidth = .7 / k; g.stroke(thin);
+  g.strokeStyle = 'rgba(14,26,34,.8)'; g.lineWidth = 1.3 / k; g.stroke(coast);
+  g.strokeStyle = 'rgba(8,10,8,.9)'; g.lineWidth = 2.1 / k; g.stroke(thick);
+}
+// Подписи государств: по центру масс провинций, размер — от суммарной площади. Каждая подпись один раз
+// рисуется в свою маленькую картинку (при масштабе кэша); в кадре картинки только ставятся на место.
+function paintLabels(c) {
+  c.labels = []; c.labVer = ownersVer;
+  if (layer !== 'pol') return;
+  for (const L of countryLabels()) {
+    const fs = Math.min(34, Math.sqrt(L.area) * c.k / 6.5); if (fs < 10) continue;
+    const font = `${fs.toFixed(1)}px "Russo One", sans-serif`, lw = Math.max(2.5, fs / 5);
+    const m = labelMeasure.getContext('2d'); m.font = font;
+    const cw = Math.ceil(m.measureText(L.name).width + lw * 2 + 4), ch = Math.ceil(fs * 1.5 + lw * 2);
+    const cv2 = document.createElement('canvas'); cv2.width = Math.ceil(cw * c.cd); cv2.height = Math.ceil(ch * c.cd);
+    const g = cv2.getContext('2d'); g.scale(c.cd, c.cd);
+    g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.lineWidth = lw; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(L.name, cw / 2, ch / 2);
+    g.fillStyle = '#fff'; g.fillText(L.name, cw / 2, ch / 2);
+    c.labels.push({x: L.x, y: L.y, cv: cv2, w: cw, h: ch});
+  }
+}
+const labelMeasure = document.createElement('canvas');
+function buildCache() {
+  const k = cam.k, cd = Math.min(dpr, CACHE_DPR), vw = W / k, vh = H / k;
+  const c = cache && cache.cv ? cache : {cv: document.createElement('canvas')};
+  c.k = k; c.s = k * cd; c.cd = cd;
+  c.x0 = cam.x - vw * (.5 + CACHE_MARGIN); c.y0 = cam.y - vh * (.5 + CACHE_MARGIN);
+  const w = Math.ceil(vw * (1 + 2 * CACHE_MARGIN) * c.s), h = Math.ceil(vh * (1 + 2 * CACHE_MARGIN) * c.s);
+  if (c.cv.width !== w || c.cv.height !== h) { c.cv.width = w; c.cv.height = h; }
+  paintBase(c, cacheCtx(c), null);
+  paintLabels(c);
+  c.key = cacheKey(); c.ver = ownersVer; c.owners = Object.assign({}, scen.owners);
+  cache = c;
+}
+// владельцы изменились: перерисовать прямоугольник изменившихся провинций (или всё, если их много)
+function updateCacheOwners(c) {
+  const changed = [];
+  for (const p of D.provinces) if ((scen.owners[p.id] || '') !== (c.owners[p.id] || '')) changed.push(p);
+  if (layer === 'nb' || changed.length > 60) return buildCache();
+  if (changed.length && layer !== 'id') {
+    const pad = 4 / c.k, r = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of changed) { r[0] = Math.min(r[0], p.bb[0]); r[1] = Math.min(r[1], p.bb[1]); r[2] = Math.max(r[2], p.bb[2]); r[3] = Math.max(r[3], p.bb[3]); }
+    r[0] -= pad; r[1] -= pad; r[2] += pad; r[3] += pad;
+    if ((r[2] - r[0]) * (r[3] - r[1]) * c.s * c.s > c.cv.width * c.cv.height * .5) return buildCache();
+    paintBase(c, cacheCtx(c), r);
+  }
+  paintLabels(c);
+  c.ver = ownersVer; c.owners = Object.assign({}, scen.owners);
+}
+function cacheCovers(c) { // экран целиком внутри кэша
+  const vw = W / cam.k, vh = H / cam.k;
+  return cam.x - vw / 2 >= c.x0 && cam.y - vh / 2 >= c.y0 && cam.x + vw / 2 <= c.x0 + c.cv.width / c.s && cam.y + vh / 2 <= c.y0 + c.cv.height / c.s;
+}
 function render() {
   raf = 0;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0c2433'; ctx.fillRect(0, 0, W, H);
-  if (!ready) return;
-  const k = cam.k;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!ready) { ctx.fillStyle = '#0c2433'; ctx.fillRect(0, 0, W, H); return; }
+  if (!cache || cache.key !== cacheKey() || (!zooming && (cache.k !== cam.k || !cacheCovers(cache)))) buildCache();
+  else if (cache.ver !== ownersVer) updateCacheOwners(cache);
+  // кэш со сдвигом и растяжением под текущую камеру
+  const k = cam.k, dx = (cache.x0 - cam.x) * k + W / 2, dy = (cache.y0 - cam.y) * k + H / 2;
+  const dw = cache.cv.width / cache.s * k, dh = cache.cv.height / cache.s * k;
+  if (dx > 0 || dy > 0 || dx + dw < W || dy + dh < H) { ctx.fillStyle = '#0c2433'; ctx.fillRect(0, 0, W, H); } // кэш не закрывает экран (зум наружу)
+  ctx.drawImage(cache.cv, dx, dy, dw, dh);
+  // поверх кэша: подсветка, выделение, обводки
   ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - cam.x * k), dpr * (H / 2 - cam.y * k));
-  if (layer === 'id') {
-    ctx.imageSmoothingEnabled = false;
-    if (idCanvas) ctx.drawImage(idCanvas, VX, VY, VW, VH);
-    ctx.imageSmoothingEnabled = true;
-  } else {
-    ctx.drawImage(terrain, VX, VY, VW, VH);
-    ctx.fillStyle = 'rgba(30,30,28,.5)'; ctx.fill(bgPath);
-    const pol = layer === 'pol' || layer === 'nb';
-    if (pol) for (const p of D.provinces) {
-      const c = ownerOf(p.id); if (!c) continue;
-      ctx.fillStyle = rgba(c.color, tool && c.id === brushC ? .78 : .58); ctx.fill(p.path);
-    }
+  if (layer !== 'id') {
     if (multi.size) { ctx.fillStyle = 'rgba(255,255,255,.28)'; for (const id of multi) if (P[id]) ctx.fill(P[id].path); }
-    if (hov) {
+    if (hov && P[hov]) {
       const bc = mode === 'edit' && (tool === 'brush' || tool === 'fill') && country(brushC);
       ctx.fillStyle = bc ? rgba(bc.color, .9) : tool === 'eraser' && mode === 'edit' ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.14)';
       ctx.fill(P[hov].path);
-    }
-    // границы: толщина в пикселях экрана, от масштаба не зависит
-    edgeGroups(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(12,20,16,.32)'; ctx.lineWidth = .7 / k; ctx.stroke(thinPath);
-    ctx.strokeStyle = 'rgba(14,26,34,.8)'; ctx.lineWidth = 1.3 / k; ctx.stroke(coastPath);
-    ctx.strokeStyle = 'rgba(8,10,8,.9)'; ctx.lineWidth = 2.1 / k; ctx.stroke(thickPath);
-    if (layer === 'nb') {
-      ctx.strokeStyle = 'rgba(255,240,120,.85)'; ctx.lineWidth = 1 / k; ctx.stroke(neighbourPath());
-      ctx.fillStyle = '#ffe14d';
-      for (const p of D.provinces) { ctx.beginPath(); ctx.arc(p.lx, p.ly, 1.8 / k, 0, 7); ctx.fill(); }
+      // границы подсвеченной провинции поверх заливки, как в кэше
+      const es = provEdges[hov] || [], thin = new Path2D(), coast = new Path2D(), thick = new Path2D();
+      for (const e of es) (!e.b ? coast : sameOwner(e) ? thin : thick).addPath(e.path);
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; strokeEdges(ctx, k, thin, coast, thick);
     }
   }
   const ring = (pid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(P[pid].path); };
@@ -359,21 +451,18 @@ function render() {
   if (multi.size) { ctx.setLineDash([3 / k, 2 / k]); for (const id of multi) if (P[id]) ring(id, '#fff', 1.6); ctx.setLineDash([]); }
   if (panelView === 'migr' && migReport) { ctx.setLineDash([3 / k, 2 / k]); for (const a of migReport.amb) ring(a.id, '#ffc93c', 2); ctx.setLineDash([]); }
   if (sel) ring(sel, '#fff', 2.6);
-  // подписи государств: по центру масс провинций, размер — от суммарной площади
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (boxSel) {
     const x = Math.min(boxSel.x0, boxSel.x1), y = Math.min(boxSel.y0, boxSel.y1), w = Math.abs(boxSel.x1 - boxSel.x0), h = Math.abs(boxSel.y1 - boxSel.y0);
     ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
   }
-  if (layer !== 'pol') return;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  for (const L of countryLabels()) {
-    const fs = Math.min(34, Math.sqrt(L.area) * k / 6.5); if (fs < 10) continue;
-    const sx = (L.x - cam.x) * k + W / 2, sy = (L.y - cam.y) * k + H / 2;
-    if (sx < -300 || sx > W + 300 || sy < -60 || sy > H + 60) continue;
-    ctx.font = `${fs.toFixed(1)}px "Russo One", sans-serif`;
-    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(L.name, sx, sy);
-    ctx.fillStyle = '#fff'; ctx.fillText(L.name, sx, sy);
+  if (layer === 'pol') { // подписи: картинки из кэша, при зуме растягиваются вместе с картой
+    const f = k / cache.k;
+    for (const L of cache.labels) {
+      const sx = (L.x - cam.x) * k + W / 2, sy = (L.y - cam.y) * k + H / 2, w = L.w * f, h = L.h * f;
+      if (sx + w / 2 < 0 || sx - w / 2 > W || sy + h / 2 < 0 || sy - h / 2 > H) continue;
+      ctx.drawImage(L.cv, sx - w / 2, sy - h / 2, w, h);
+    }
   }
 }
 // Подписи считаются заново только при изменении владельцев. Части государства, не связанные по суше
@@ -381,7 +470,7 @@ function render() {
 // подписи — от суммарной площади остальных провинций. Мелкие отдельные владения (Кипр, Мальта)
 // своей подписи не получают и центр масс главной части не сдвигают.
 function countryLabels() {
-  edgeGroups();
+  if (labelVer !== ownersVer) { labelCache = null; labelVer = ownersVer; }
   if (labelCache) return labelCache;
   const out = [];
   for (const c of scen.countries) {
@@ -415,7 +504,7 @@ function countryLabels() {
   }
   return (labelCache = idPix ? out : null) || out;
 }
-document.fonts && document.fonts.ready.then(draw);
+document.fonts && document.fonts.ready.then(() => { cache = null; draw(); });
 
 // ---------- мышь и касания ----------
 // Без инструмента: левая кнопка/палец двигает карту, клик выбирает провинцию, Ctrl+клик — добавить к выделению,

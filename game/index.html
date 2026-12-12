@@ -38,6 +38,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
 #pickPop.on{display:block}#pickPop label{margin-top:8px}
 .fl.plus{display:inline-flex;align-items:center;justify-content:center;background:var(--panel2);color:var(--gold);font-weight:700}
 #wrap.add{cursor:pointer}
+#zoomInfo{position:absolute;inset-inline-end:12px;bottom:12px;background:#08120dcc;color:var(--mut);font:13px ui-monospace,monospace;padding:4px 8px;border-radius:6px;pointer-events:none}
 canvas{display:block;width:100%;height:100%}
 #gl{position:absolute;inset:0}#cv{position:relative}
 #tip{position:absolute;pointer-events:none;background:#08120de8;color:#fff;padding:5px 10px;border-radius:6px;font-size:14px;white-space:nowrap;display:none;transform:translate(14px,14px);box-shadow:0 2px 8px #0008}
@@ -109,6 +110,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
     <div class="layers" id="layers"></div>
     <div class="tools" id="tools"></div>
     <div id="pickPop" role="dialog" aria-label="Страна для инструментов"></div>
+    <div id="zoomInfo" aria-hidden="true"></div>
     <div id="banner"></div>
     <div class="zoom">
       <button id="zin" aria-label="Приблизить">+</button>
@@ -600,9 +602,9 @@ function initGL() {
   const pLbl = prog(`#version 300 es
     in vec2 aP; in vec2 aUV; in float aFs; out vec2 vUV; out float vPx; ${CAM}
     void main() { vUV = aUV; vPx = aFs * uCam.z; gl_Position = toClip(toScreen(aP)); }`, `#version 300 es
-    precision highp float; in vec2 vUV; in float vPx; uniform sampler2D uAtlas; uniform vec2 uSdf; uniform vec4 uFade; out vec4 o;
+    precision highp float; in vec2 vUV; in float vPx; uniform sampler2D uAtlas; uniform vec2 uSdf; uniform vec3 uFade; out vec4 o;
     void main() {
-      float z = smoothstep(uFade.x, uFade.y, vPx) * (1. - smoothstep(uFade.z, uFade.w, vPx));   // прозрачность по зуму
+      float z = smoothstep(uFade.x, uFade.y, vPx) * uFade.z;   // мелкие скрыты; uFade.z — прозрачность по зуму камеры
       if (z <= 0.) discard;
       float sd = texture(uAtlas, vUV).r, w = max(fwidth(sd) * .75, 1e-4);
       float fa = smoothstep(.5 - w, .5 + w, sd);
@@ -703,9 +705,10 @@ function renderGL() {
   if (layer === 'pol') {
     ensureLabels();
     if (labels && G.lblFor !== labels) buildLabelGL(G);
-    if (G.nLbl) {
+    const za = labelsZoomAlpha();
+    if (G.nLbl && za > 0) {
       use(G.pLbl); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.atlas.tex); gl.uniform1i(G.pLbl.u.uAtlas, 2);
-      gl.uniform2f(G.pLbl.u.uSdf, SDF_EM, SDF_R); gl.uniform4fv(G.pLbl.u.uFade, LBL_FADE);
+      gl.uniform2f(G.pLbl.u.uSdf, SDF_EM, SDF_R); gl.uniform3f(G.pLbl.u.uFade, LBL_MIN_PX - 1, LBL_MIN_PX + 1, za);
       gl.bindVertexArray(G.vaoLbl); gl.drawArrays(gl.TRIANGLES, 0, G.nLbl);
     }
   }
@@ -865,10 +868,14 @@ function curveAt(L, s) {
   const ax = pts[lo * 2], ay = pts[lo * 2 + 1], bx = pts[hi * 2], by = pts[hi * 2 + 1];
   return [ax + (bx - ax) * t, ay + (by - ay) * t, Math.atan2(by - ay, bx - ax)];
 }
-// Прозрачность подписи по экранному размеру шрифта (px): появляется около 9 px, плавно гаснет между 90 и 130 px.
-const LBL_FADE = [LBL_MIN_PX - 1, LBL_MIN_PX + 1, 90, 130];
-const lblAlpha = px => { const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  return sm(LBL_FADE[0], LBL_FADE[1], px) * (1 - sm(LBL_FADE[2], LBL_FADE[3], px)); };
+// Подписи исчезают по зуму камеры (zoom = масштаб относительно полного вида «вся карта»): до LABEL_FADE_START
+// видны полностью, к LABEL_FADE_END плавно пропадают все — и у больших стран, и у маленьких.
+// Мелкая подпись (шрифт на экране меньше LBL_MIN_PX) на дальнем зуме скрыта.
+const LABEL_FADE_START = 2, LABEL_FADE_END = 4;
+const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const zoomNow = () => cam.k / k0;
+const labelsZoomAlpha = () => 1 - smooth01(LABEL_FADE_START, LABEL_FADE_END, zoomNow());
+const lblAlpha = px => smooth01(LBL_MIN_PX - 1, LBL_MIN_PX + 1, px) * labelsZoomAlpha();
 // пересчёт линий подписей — только после смены владельцев или стран, с задержкой 200 мс
 function ensureLabels() {
   const key = ownersVer + '|' + cVer + '|' + !!idPix + '|' + fontVer;
@@ -980,6 +987,7 @@ function buildLabelGL(G) {
 }
 function render() {
   raf = 0;
+  $('zoomInfo').textContent = `zoom ${zoomNow().toFixed(2)} · подписи ${LABEL_FADE_START}–${LABEL_FADE_END}`;   // временно: подбор порога
   if ((devicePixelRatio || 1) !== dpr) { resize(); watchDpr(); }   // запасная проверка, если событие смены DPR не пришло
   if (GL) { try { renderGL(); renderOverlay(); return; } catch (e) { console.error('WebGL: ', e); disableGL(); } }
   render2D();

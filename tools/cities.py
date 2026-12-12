@@ -72,6 +72,13 @@ def load_areas(path, proj):
     return [{'name': a['name'], 'xy': proj(a['lon'], a['lat'])} for a in json.load(open(path, encoding='utf-8'))['areas']]
 
 
+def load_towns(path, proj):
+    """Малые города (game/data/towns_extra.json) — для названий провинций без городов Natural Earth."""
+    if not os.path.exists(path):
+        return []
+    return [{'name': t['name'], 'xy': proj(t['lon'], t['lat'])} for t in json.load(open(path, encoding='utf-8'))['towns']]
+
+
 def load_regions(path):
     d = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else {}
     return d.get('byCity') or {}, d.get('byAdmin1') or {}
@@ -83,15 +90,20 @@ def base_key(k):
     return k
 
 
-def assign(final, places, years, rules_path, capitals, out_dir, areas=None, regions=None):
+def assign(final, places, years, rules_path, capitals, out_dir, areas=None, regions=None, towns=None):
     """Возвращает {id провинции: {'name', 'names', 'cx', 'cy', 'cities', 'inside', 'region'?}};
     пишет no_city.txt и historical_names.txt. areas — исторические области (load_areas), regions — load_regions."""
     areas = areas or []
+    towns = towns or []
     by_city, by_adm = regions or ({}, {})
     used_areas = set()
     geoms = [f['geom'] for f in final]
     tree = STRtree(geoms)
     inside = {f['id']: [] for f in final}
+    town_in = {}   # id провинции → малые города из towns_extra.json внутри неё
+    for t in towns:
+        for i in tree.query(Point(*t['xy']), predicate='intersects'):
+            town_in.setdefault(final[int(i)]['id'], []).append(t)
     for c in places:
         pt = Point(c['x'], c['y'])
         hit = tree.query(pt, predicate='intersects')
@@ -137,6 +149,12 @@ def assign(final, places, years, rules_path, capitals, out_dir, areas=None, regi
         if main:
             name, cx, cy = main['ru'], main['x'], main['y']
             names = {str(y): (cities[0].get('names') or {}).get(str(y), name) for y in years}
+        elif town_in.get(f['id']):
+            # без городов Natural Earth: малый город из towns_extra.json, ближайший к центру провинции
+            t = min(town_in[f['id']], key=lambda t: math.hypot(t['xy'][0] - f['lx'], t['xy'][1] - f['ly']))
+            name, (cx, cy) = t['name'], t['xy']
+            names = {str(y): name for y in years}
+            no_city.append(f)
         else:
             name, cx, cy = f['name'], f['lx'], f['ly']
             # без городов: часть, названная по региону со стороной света или номером («Коми — юг 2»), —
@@ -150,7 +168,8 @@ def assign(final, places, years, rules_path, capitals, out_dir, areas=None, regi
                 name = areas[k]['name']
             names = {str(y): name for y in years}
             no_city.append(f)
-        region = by_city.get(main['en']) if main else None
+        # ключ «NAME_EN|страна» — для одноимённых городов (Брест в Белоруссии и во Франции)
+        region = (by_city.get(f"{main['en']}|{f['country']}") or by_city.get(main['en'])) if main else None
         region = region or by_adm.get(base_key(f['key']))
         res[f['id']] = {'name': name, 'names': names, 'cx': round(cx, 1), 'cy': round(cy, 1), 'cities': cities,
                         'inside': inside[f['id']]}   # все города провинции — для распределения населения (province_stats.py)

@@ -902,15 +902,19 @@ function drawBoxAndLabels(k, withLabels = true) {
 // Шрифт — как у подписей стран (Russo One), но без верхнего регистра и разрядки; ореол тонкий тёмный полупрозрачный.
 const CITY_FONT = '400 12.5px "Russo One", sans-serif', CAP_FONT = '400 14px "Russo One", sans-serif';
 // Звёздочка столицы: чёрная с тонким светлым контуром. От zoom 4.75 до 7 — постоянный размер на экране,
-// ближе 7 слегка растёт (не больше чем в 1,5 раза), дальше 4.75 уменьшается вместе с картой (но не мельче STAR_MIN px).
-const STAR_R = 5, STAR_FIX_ZOOM = 7, STAR_SHRINK_ZOOM = 4.75, STAR_MIN = 2;
+// ближе 7 слегка растёт (не больше чем в 1,5 раза), от 4.75 до 2.83 уменьшается вместе с картой,
+// дальше 2.83 снова постоянный (размер как при zoom 2.83).
+const STAR_R = 5, STAR_FIX_ZOOM = 7, STAR_SHRINK_ZOOM = 4.75, STAR_MIN_ZOOM = 2.83;
 const starR = () => { const z = zoomNow();
-  if (z < STAR_SHRINK_ZOOM) return Math.max(STAR_MIN, STAR_R * z / STAR_SHRINK_ZOOM);
+  if (z < STAR_SHRINK_ZOOM) return STAR_R * Math.max(z, STAR_MIN_ZOOM) / STAR_SHRINK_ZOOM;
   return STAR_R * Math.min(1.5, 1 + .25 * Math.log2(Math.max(1, z / STAR_FIX_ZOOM))); };
 function star(x, y, r) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-  ctx.closePath(); ctx.lineJoin = 'round'; ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255,250,235,.8)'; ctx.stroke(); ctx.fillStyle = '#0b0b0b'; ctx.fill();
+  // светлый контур снаружи звезды: ~0,9 px на экране, но не больше 15% её размера (2r); обводка рисуется по центру
+  // линии, а заливка поверх закрывает внутреннюю половину — поэтому lineWidth вдвое больше видимой толщины
+  const ring = Math.min(.9, .15 * 2 * r);
+  ctx.closePath(); ctx.lineJoin = 'miter'; ctx.lineWidth = 2 * ring; ctx.strokeStyle = 'rgba(255,250,235,.8)'; ctx.stroke(); ctx.fillStyle = '#0b0b0b'; ctx.fill();
 }
 function drawCities(k) {
   const sx = x => W / 2 + (x - cam.x) * k, sy = y => H / 2 + (y - cam.y) * k, on = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;

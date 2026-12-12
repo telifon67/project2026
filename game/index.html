@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Европа 1936</title>
 <meta name="claude:search" content="Карта Европы 1936 и 1939 годов (сотни провинций) для глобальной стратегии с редактором сценариев. Видимая карта нейтральная, тёмно-зелёная с рельефом; под ней служебная карта провинций с уникальными цветами для кликов. В редакторе можно создать государство с названием, цветом и флагом и раздать ему провинции, в игре — выбрать страну.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&family=PT+Sans:wght@400;700&display=swap">
+<!-- игра работает офлайн: шрифты и библиотеки лежат рядом (fonts/, lib/), запросов в интернет нет -->
+<link rel="stylesheet" href="fonts/fonts.css">
 <style>
 :root{color-scheme:dark;--bar:#0b1a14;--panel:#121c17;--panel2:#1a2a22;--ink:#e9eee9;--mut:#9fb0a4;--line:#2a3d33;--acc:#d94a38;--gold:#ffc93c}
 *{box-sizing:border-box;min-width:0}
@@ -171,7 +171,7 @@ button:not(:disabled):active{transform:scale(.97)}
 <script src="map_data.js"></script>
 <script src="map_migrations.js"></script>
 <script src="migrate.js"></script>
-<script src="vendor/earcut.min.js"></script>
+<script src="lib/earcut.min.js"></script>
 <script>
 {
 const D = window.MAP_DATA, [VX, VY, VW, VH] = D.view;
@@ -1076,7 +1076,9 @@ function disableGL() { GL = null; const c = $('gl'); if (c) c.style.display = 'n
 try { GL = initGL(); } catch (e) { console.error('WebGL2 недоступен, рисую через Canvas 2D:', e); GL = null; }
 if (!GL) disableGL();
 else $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); disableGL(); draw(); });
-document.fonts && document.fonts.ready.then(() => { fontVer++; draw(); });   // ширина букв и атлас — по загруженному шрифту
+// шрифты подгружаются по unicode-range только при использовании — грузим нужные заранее (кириллица и латиница)
+document.fonts && Promise.all(['400 16px "Russo One"', '400 16px "PT Sans"', '700 16px "PT Sans"'].map(f => document.fonts.load(f, 'АЯаяAZaz09'))).catch(() => {})
+  .then(() => document.fonts.ready).then(() => { fontVer++; draw(); });   // ширина букв и атлас — по загруженному шрифту
 
 // ---------- мышь и касания ----------
 // Без инструмента: левая кнопка/палец двигает карту, клик выбирает провинцию, Ctrl+клик — добавить к выделению,

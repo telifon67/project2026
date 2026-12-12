@@ -1,7 +1,8 @@
 """Шаг 1: сырые провинции из Natural Earth admin-1 (10m) для карты Европы.
 
 Что делает:
-  1) скачивает ne_10m_admin_1_states_provinces в tools/data/, если его там нет;
+  1) читает исходные данные из tools/sources/ (Natural Earth admin-1, historical-basemaps; без интернета,
+     обновление — python tools/update_sources.py);
   2) оставляет то, что попадает в окно view, переводит в проекцию игры и обрезает по окну;
   3) упрощает контуры как покрытие (shapely.coverage_simplify): общая граница соседей
      упрощается один раз, поэтому щелей и наложений не появляется;
@@ -36,7 +37,7 @@ LON0, LAT0, R, proj() и VX, VY, VW, VH. Координаты в geojson — в 
   --no-images                   — не рисовать картинки шага 2–3 (быстрее);
   --game DIR                    — куда писать map_data.js и provinces.png (по умолчанию game/; при --out — никуда).
 """
-import argparse, ast, json, math, os, sys, urllib.request
+import argparse, ast, gzip, json, math, os, sys
 import numpy as np
 import shapely
 import geopandas as gpd
@@ -46,11 +47,18 @@ from shapely.algorithms.polylabel import polylabel
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, 'data')
 OUT = os.path.join(HERE, 'out')
-NE_NAME = 'ne_10m_admin_1_states_provinces'
-NE_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/10m_cultural/'
-NE_EXT = ['shp', 'shx', 'dbf', 'prj', 'cpg']
+# Исходные данные лежат в репозитории (tools/sources/, см. README там): генератор работает без интернета.
+# Обновить их из Natural Earth и historical-basemaps — отдельной командой: python tools/update_sources.py
+SOURCES = os.path.join(HERE, 'sources')
+
+
+def read_source(name):
+    path = os.path.join(SOURCES, name)
+    if not os.path.exists(path):
+        sys.exit(f'Нет {path}. Исходные данные генератора скачиваются отдельно: python tools/update_sources.py')
+    with gzip.open(path, 'rt', encoding='utf-8') as fh:
+        return json.load(fh)['features']
 
 CLIP_LL = box(-45, 25, 100, 85)   # грубый фильтр в градусах (как в build_1939.py), до проекции
 SIMPLIFY = 0.25                   # допуск упрощения, ед. карты (≈1,6 км)
@@ -150,21 +158,9 @@ def polys_of(g):
 
 
 # ---------------------------------------------------------------- 1) данные
-def ensure_data():
-    os.makedirs(DATA, exist_ok=True)
-    for ext in NE_EXT:
-        fn = os.path.join(DATA, f'{NE_NAME}.{ext}')
-        if os.path.exists(fn) and os.path.getsize(fn) > 0:
-            continue
-        print('Скачиваю', os.path.basename(fn))
-        urllib.request.urlretrieve(NE_URL + os.path.basename(fn), fn + '.part')
-        os.replace(fn + '.part', fn)
-    return os.path.join(DATA, f'{NE_NAME}.shp')
-
-
-shp = ensure_data()
+# Natural Earth 10m admin-1: объекты, чей охват пересекает CLIP_LL (tools/sources/ne_admin1.geojson.gz)
 cols = ['adm1_code', 'name', 'name_ru', 'name_en', 'adm0_a3', 'admin']
-gdf = gpd.read_file(shp, columns=cols, bbox=CLIP_LL.bounds)
+gdf = gpd.GeoDataFrame.from_features(read_source('ne_admin1.geojson.gz'), columns=[*cols, 'geometry'], crs='EPSG:4326')
 print('Natural Earth: провинций в грубом окне', len(gdf))
 
 # ---------------------------------------------------------------- 2) проекция и обрезка по окну
@@ -342,7 +338,6 @@ from shapely.strtree import STRtree
 
 ROOT = os.path.dirname(HERE)
 unproj = PJ['unproj']
-HB_URL = 'https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/'
 
 # Страны (теги) во всех годах: название и цвет для отладочных картинок.
 # Правило: владелец — тот, кто фактически правит территорией. Колонии и протектораты (Алжир, Тунис,
@@ -422,16 +417,11 @@ def hb_features(year):
     if year in _hb_cache:
         return _hb_cache[year]
     if year == 1930:
-        fn = os.path.join(ROOT, 'data_dl', 'world_1930.geojson')
-    else:
-        fn = os.path.join(DATA, 'hb', f'world_{year}.geojson')
-        if not os.path.exists(fn):
-            os.makedirs(os.path.dirname(fn), exist_ok=True)
-            print('Скачиваю', os.path.basename(fn))
-            urllib.request.urlretrieve(HB_URL + os.path.basename(fn), fn + '.part')
-            os.replace(fn + '.part', fn)
+        feats = json.load(open(os.path.join(ROOT, 'data_dl', 'world_1930.geojson'), encoding='utf-8'))['features']
+    else:   # tools/sources/hb_world_<year>.geojson.gz — объекты в окне карты
+        feats = read_source(f'hb_world_{year}.geojson.gz')
     out = []
-    for f in json.load(open(fn, encoding='utf-8'))['features']:
+    for f in feats:
         if not f['geometry']:
             continue
         g = to_map(shapely.geometry.shape(f['geometry']))
@@ -910,7 +900,7 @@ for i in units:
     geom = shapely.coverage_union_all(faces[u['faces']])
     geom = unary_union(polys_of(shapely.make_valid(geom)))
     name_key, name = max(u['names'], key=u['names'].get)
-    base = {'cell': u['cell'], 'country': u_country(u), 'key': name_key, 'name': name,
+    base = {'cell': u['cell'], 'country': u_country(u), 'key': name_key, 'name': name, 'rname': name,
             'region': u['region'], 'keys': sorted(u['keys'])}
     mx = REGIONS[u['region']][2]
     if geom.area > mx:
@@ -1029,7 +1019,7 @@ while True:
     t['geom'] = unary_union([t['geom'], f['geom']])
     t['keys'] = sorted(set(t['keys']) | set(f['keys']))
     if f['geom'].area > t['geom'].area - f['geom'].area and id(t) not in keep_ids:
-        t['name'], t['key'] = f['name'], f['key']
+        t['name'], t['key'], t['rname'] = f['name'], f['key'], f.get('rname')
     final.pop(i)
     n_glued += 1
 print(f'  острова: вырезано из провинций {n_carved}, мелких приклеено {n_glued}, провинций {len(final)}')
@@ -1070,6 +1060,10 @@ for f in final:
 final.sort(key=lambda f: f['_sort'])
 for i, f in enumerate(final):
     f['id'] = i + 1
+sys.path.insert(0, HERE)
+import province_names
+province_names.dedupe_keys(final)   # ключ провинции уникален: правки названий привязаны к нему, а не к id
+for f in final:
     main = max(polys_of(f['geom']), key=lambda p: p.area)
     lab = polylabel(main, 0.3)
     f['lx'], f['ly'] = round(lab.x, 1), round(lab.y, 1)
@@ -1337,9 +1331,14 @@ def export_game(game):
                   f'build_provinces.py: {len(final)} провинций, границы 1914/1936/1939')
     for s in scenarios:
         s['mapVersion'] = mv
+    # названия: game/data/province_names.json + ручные правки province_names_overrides.json (tools/province_names.py)
+    from map_versions import load_migrations
+    pnames = province_names.build(final, [s['year'] for s in scenarios], game, mv, load_migrations(game), OUT)
+    for p in provinces:
+        p['name'] = pnames[p['key']]['name']
     data = {'mapVersion': mv, 'view': [VX, VY, VW, VH], 'idScale': IDS, 'provinces': provinces,
             'edges': edges, 'background': bg, 'graticule': ''.join(grat),
-            'countries': base, 'subjectTypes': subj_types, 'scenario': scenarios[0], 'scenarios': scenarios}
+            'countries': base, 'subjectTypes': subj_types, 'provinceNames': pnames, 'scenario': scenarios[0], 'scenarios': scenarios}
     with open(os.path.join(game, 'map_data.js'), 'w', encoding='utf-8') as fh:
         fh.write('// Сгенерировано tools/build_provinces.py. Провинции: Natural Earth admin-1; исторические границы: '
                  'historical-basemaps (GPL-3.0) с правками.\n')

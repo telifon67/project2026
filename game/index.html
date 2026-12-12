@@ -901,10 +901,12 @@ function drawBoxAndLabels(k, withLabels = true) {
 // точки главных городов провинций с названиями: без наложений, первыми — столицы, дальше по населению.
 // Шрифт — как у подписей стран (Russo One), но без верхнего регистра и разрядки; ореол тонкий тёмный полупрозрачный.
 const CITY_FONT = '400 12.5px "Russo One", sans-serif', CAP_FONT = '400 14px "Russo One", sans-serif';
-// Звёздочка столицы: чёрная с тонким светлым контуром. До zoom 7 и дальше при отдалении — постоянный размер на экране,
-// при приближении слегка растёт (не больше чем в 1,5 раза).
-const STAR_R = 5, STAR_FIX_ZOOM = 7;
-const starR = () => STAR_R * Math.min(1.5, 1 + .25 * Math.log2(Math.max(1, zoomNow() / STAR_FIX_ZOOM)));
+// Звёздочка столицы: чёрная с тонким светлым контуром. От zoom 4.75 до 7 — постоянный размер на экране,
+// ближе 7 слегка растёт (не больше чем в 1,5 раза), дальше 4.75 уменьшается вместе с картой (но не мельче STAR_MIN px).
+const STAR_R = 5, STAR_FIX_ZOOM = 7, STAR_SHRINK_ZOOM = 4.75, STAR_MIN = 2;
+const starR = () => { const z = zoomNow();
+  if (z < STAR_SHRINK_ZOOM) return Math.max(STAR_MIN, STAR_R * z / STAR_SHRINK_ZOOM);
+  return STAR_R * Math.min(1.5, 1 + .25 * Math.log2(Math.max(1, z / STAR_FIX_ZOOM))); };
 function star(x, y, r) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }

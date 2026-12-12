@@ -72,6 +72,17 @@
   {"tag": "IDU", "name": "Идель-Урал", "short": "Идель-Урал", "capital": "Казань", "color": "#6fa87f", "flag": {"type": "plain", "colors": ["#4a90c0"]}},
   {"tag": "MOL", "name": "Молдавская Демократическая Республика", "short": "Молдавия", "capital": "Кишинёв", "color": "#c9a0b0", "flag": {"type": "v", "colors": ["#0046ae", "#ffd200", "#cc092f"]}},
   {"tag": "KAR", "name": "Карелия", "short": "Карелия", "capital": "Петрозаводск", "color": "#8fb09f", "flag": {"type": "nordic", "colors": ["#0050a0", "#000000", "#ff0000"]}},
-  {"tag": "MAL", "name": "Мальта", "short": "Мальта", "capital": "Валлетта", "color": "#e0a0a0", "flag": {"type": "v", "colors": ["#ffffff", "#cf142b"]}},
-  {"tag": "NIR", "name": "Северная Ирландия", "short": "Ольстер", "capital": "Белфаст", "color": "#c97f5f", "flag": {"type": "plus", "colors": ["#ffffff", "#cf142b"]}}
+  {"tag": "MAL", "name": "Мальта", "short": "Мальта", "capital": "Валлетта", "color": "#e0a0a0", "flag": {"type": "uk", "colors": ["#012169", "#ffffff", "#c8102e"]}},
+  {"tag": "NIR", "name": "Северная Ирландия", "short": "Ольстер", "capital": "Белфаст", "color": "#c97f5f", "flag": {"type": "plus", "colors": ["#ffffff", "#cf142b"]}},
+  {"tag": "ALG", "name": "Французский Алжир", "short": "Алжир", "capital": "Алжир", "color": "#8fa9d6", "flag": {"type": "v", "colors": ["#002395", "#ffffff", "#ed2939"]}},
+  {"tag": "TUN", "name": "Тунис", "short": "Тунис", "capital": "Тунис", "color": "#c9a46a", "flag": {"type": "crescent", "colors": ["#e70013", "#ffffff"]}},
+  {"tag": "MOR", "name": "Французское Марокко", "short": "Марокко", "capital": "Рабат", "color": "#c98a6a", "flag": {"type": "star", "colors": ["#c1272d", "#006233"]}},
+  {"tag": "SMO", "name": "Испанское Марокко", "short": "Исп. Марокко", "color": "#d9b36a", "flag": {"type": "star", "colors": ["#c1272d", "#ffffff"]}},
+  {"tag": "LBA", "name": "Итальянская Ливия", "short": "Ливия", "capital": "Триполи", "color": "#9fc58a", "flag": {"type": "v", "colors": ["#009246", "#ffffff", "#ce2b37"]}},
+  {"tag": "DOD", "name": "Итальянские острова Эгейского моря", "short": "Додеканес", "capital": "Родос", "color": "#7fc4a0", "flag": {"type": "v", "colors": ["#009246", "#ffffff", "#ce2b37"]}},
+  {"tag": "CYP", "name": "Кипр", "short": "Кипр", "capital": "Никосия", "color": "#e8b08a", "flag": {"type": "uk", "colors": ["#012169", "#ffffff", "#c8102e"]}},
+  {"tag": "TRJ", "name": "Трансиордания", "short": "Трансиордания", "capital": "Амман", "color": "#c8b07a", "flag": {"type": "czech", "colors": ["#000000", "#007a3d", "#ce1126"]}},
+  {"tag": "GRN", "name": "Гренландия", "short": "Гренландия", "color": "#b8d4e0", "flag": {"type": "nordic", "colors": ["#c8102e", "#ffffff"]}},
+  {"tag": "FAR", "name": "Фарерские острова", "short": "Фареры", "capital": "Торсхавн", "color": "#9fb8c8", "flag": {"type": "nordic", "colors": ["#c8102e", "#ffffff"]}},
+  {"tag": "BMP", "name": "Протекторат Богемии и Моравии", "short": "Богемия и Моравия", "capital": "Прага", "color": "#6f86b0", "flag": {"type": "h", "colors": ["#ffffff", "#d7141a", "#11457e"]}}
 ]

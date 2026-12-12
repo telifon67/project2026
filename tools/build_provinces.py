@@ -1162,13 +1162,38 @@ SUBJECT_TYPES_JSON = os.path.join(ROOT, 'game', 'data', 'subject_types.json')
 _SUBJ_COMMON = {
     'IRE': ('ENG', 'dominion'),      # Ирландия — доминион Британского содружества (формально до 1949)
     'SYR': ('FRA', 'mandate'),       # Сирия и Ливан — мандат Франции (Лига Наций)
-    'PAL': ('ENG', 'mandate'),       # Палестина (с Трансиорданией) — мандат Великобритании
+    'PAL': ('ENG', 'mandate'),       # Палестина — мандат Великобритании
+    'TRJ': ('ENG', 'mandate'),       # Трансиордания — мандат Великобритании
     'KUW': ('ENG', 'protectorate'),  # Кувейт — британский протекторат (1899–1961)
+    'ALG': ('FRA', 'governorate'),   # Французский Алжир — генерал-губернаторство
+    'TUN': ('FRA', 'protectorate'),  # бейлик Тунис — протекторат Франции
+    'MOR': ('FRA', 'protectorate'),  # султанат Марокко — протекторат Франции
+    'SMO': ('SPA', 'protectorate'),  # Испанское Марокко — протекторат Испании
+    'LBA': ('ITA', 'colony'),        # Итальянская Ливия
+    'DOD': ('ITA', 'possession'),    # Итальянские острова Эгейского моря (Додеканес)
+    'CYP': ('ENG', 'colony'),        # Кипр — колония короны (с 1925)
+    'MAL': ('ENG', 'colony'),        # Мальта — колония
+    'GRN': ('DEN', 'possession'),    # Гренландия — владение Дании
+    'FAR': ('DEN', 'possession'),    # Фарерские острова — владение Дании
 }
 SUBJECTS = {
     1936: dict(_SUBJ_COMMON),
     1939: {**_SUBJ_COMMON,
-           'SLO': ('GER', 'puppet')},  # Словацкое государство — марионетка Германии с марта 1939
+           'SLO': ('GER', 'puppet'),        # Словацкое государство — марионетка Германии с марта 1939
+           'BMP': ('GER', 'protectorate'),  # Протекторат Богемии и Моравии (с 16 марта 1939)
+           'ALB': ('ITA', 'union')},        # Албания — в личной унии с Италией (с апреля 1939)
+}
+# Владения как отдельные страны сценария: (владелец по границам, современная страна ISO3) → tag зависимой страны.
+# Границы и население считаются по владельцу (owner_<год>); в сценарий провинция попадает уже к зависимой стране.
+_COLONIES_COMMON = {
+    ('FRA', 'DZA'): 'ALG', ('FRA', 'TUN'): 'TUN', ('FRA', 'MAR'): 'MOR', ('SPA', 'MAR'): 'SMO',
+    ('ITA', 'LBY'): 'LBA', ('ITA', 'GRC'): 'DOD', ('ENG', 'CYP'): 'CYP', ('ENG', 'MLT'): 'MAL',
+    ('IRQ', 'JOR'): 'TRJ',   # в исходных границах Трансиордания отнесена к Ираку
+    ('DEN', 'GRL'): 'GRN', ('DEN', 'FRO'): 'FAR',
+}
+COLONIES = {
+    1936: dict(_COLONIES_COMMON),
+    1939: {**_COLONIES_COMMON, ('GER', 'CZE'): 'BMP', ('ITA', 'ALB'): 'ALB'},
 }
 
 
@@ -1302,7 +1327,7 @@ def export_game(game):
     order = [c['tag'] for c in base]
     scenarios = []
     for y in (1936, 1939):
-        owners = {str(f['id']): f[f'owner_{y}'] for f in final}
+        owners = {str(f['id']): COLONIES[y].get((f[f'owner_{y}'], f['country']), f[f'owner_{y}']) for f in final}
         present = set(owners.values())
         missing = sorted(present - set(order))
         cs = [{'tag': t} for t in order if t in present]

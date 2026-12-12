@@ -1,10 +1,12 @@
 """Стартовые данные провинций: население, развитость, инфраструктура (шаг 15).
 
-Население страны на год сценария — game/data/population_1936.json (исторические оценки).
-Внутри страны оно делится по провинциям: доля W_URBAN — пропорционально городам Natural Earth
+Население — game/data/population_1936.json (исторические оценки): группа = владелец 1936 года (TAG) или его
+владение в современной стране (TAG/ISO3); число на 1939 — та же территория. Население страны в игре — всегда
+сумма её провинций, таблица нужна только здесь. Базовое (1936) население группы делится по провинциям: доля W_URBAN — пропорционально городам Natural Earth
 (populated places) внутри провинции, доля W_RURAL — пропорционально площади с поправкой
 на тип региона (сельское население). Округление — методом наибольших остатков, поэтому
-сумма по стране совпадает с таблицей точно.
+сумма по группе совпадает с таблицей точно. На 1939 у каждой провинции — базовое население × рост группы
+1936→1939 (тоже наибольшими остатками), кому бы провинция ни принадлежала в 1939.
 
 Развитость и инфраструктура (1–10) — правдоподобные оценки по таблицам правил ниже:
 база по стране + бонус индустриальных районов + бонус крупных городов + поправка региона.
@@ -153,31 +155,42 @@ def compute(final, city, years, proj, units, overrides, log=print):
         dev[f['id']], zone_of[f['id']] = int(clamp(round(v))), zn
 
     res, report = {}, []
+    base_year = years[0]
+    # группы — по владельцам базового года (1936): у провинции одно базовое население; в другие годы
+    # оно умножается на рост своей группы (число группы в таблице на год ÷ число на базовый год)
+    groups = {}
+    for f in final:
+        groups.setdefault(unit_of(f, base_year, units), []).append(f)
     for y in years:
-        groups = {}
-        for f in final:
-            groups.setdefault(unit_of(f, y, units), []).append(f)
         missing = sorted(u for u in groups if str(y) not in units.get(u, {}))
         if missing:
             raise SystemExit(f'Нет населения на {y} в population_1936.json для: {", ".join(missing)}')
+    pop_base = None
+    for y in years:
         pop = {}
         for u, fs in sorted(groups.items()):
             total = units[u][str(y)]
-            fixed = {f['id']: ov_value(overrides.get(f['key']), 'population', y) for f in fs}
+            # число в правке — базовое население (1939 = оно × рост); {"1939": …} фиксирует и 1939
+            fixed = {f['id']: ov_value(overrides.get(f['key']), 'population', y) if pop_base is None or isinstance((overrides.get(f['key']) or {}).get('population'), dict) else None for f in fs}
             fixed = {i: int(v) for i, v in fixed.items() if v is not None}
             free = [f for f in fs if f['id'] not in fixed]
             rest = total - sum(fixed.values())
             if rest < 0 or (not free and rest):
                 log(f'  ВНИМАНИЕ: {y} {u}: правки населения ({sum(fixed.values())}) не сходятся с таблицей ({total})')
                 rest = max(rest, 0)
-            su, sr = sum(urban[f['id']] for f in free), sum(rural[f['id']] for f in free)
-            wu, wr = (W_URBAN, W_RURAL) if su > 0 else (0, 1)
-            w = [wu * (urban[f['id']] / su if su else 0) + wr * (rural[f['id']] / sr if sr else 1 / len(free)) for f in free]
+            if pop_base is None:
+                su, sr = sum(urban[f['id']] for f in free), sum(rural[f['id']] for f in free)
+                wu, wr = (W_URBAN, W_RURAL) if su > 0 else (0, 1)
+                w = [wu * (urban[f['id']] / su if su else 0) + wr * (rural[f['id']] / sr if sr else 1 / len(free)) for f in free]
+            else:
+                w = [pop_base[f['id']] for f in free]   # рост пропорционален базовому населению
             step = ROUND_STEP if rest % ROUND_STEP == 0 else 1
             for f, v in zip(free, largest_remainder(rest, w, step)):
                 pop[f['id']] = v
             pop.update(fixed)
             report.append((y, u, total, len(fs), sum(pop[f['id']] for f in fs)))
+        if pop_base is None:
+            pop_base = dict(pop)
         out = {}
         for f in final:
             i, ov = f['id'], overrides.get(f['key'])

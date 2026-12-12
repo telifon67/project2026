@@ -16,10 +16,11 @@
   // ---------------------------------------------------------------- константы (подбирать здесь)
   const TICK_HOURS = 6;              // тик = 6 игровых часов, 4 тика в сутки
   const BASE_TICK_MS = 1000;         // скорость 1: один тик за 1000 мс (день = 4 с, месяц ≈ 2 мин, год ≈ 24 мин)
-  const SPEEDS = [1, 2, 4, 8];       // множители скоростей 1–4; скорость 5 — «максимальная»
-  const MAX_SPEED = 5;
-  const MAX_SPEED_BUDGET_MS = 10;    // скорость 5: сколько мс кадра можно тратить на тики
-  const MAX_SPEED_TICKS_PER_FRAME = 4;   // скорость 5: и не больше стольких тиков за кадр (≈ 60 игровых дней/с при 60 к/с); 0 — без предела
+  const SPEEDS = [1, 2, 4, 8, 16];   // множители скоростей 1–5 (скорость 5: день ≈ 0,25 с, месяц ≈ 7,5 с)
+  const MAX_SPEED = SPEEDS.length;   // старшая обычная скорость
+  const DEBUG_SPEED = MAX_SPEED + 1; // отладочная: тики по бюджету кадра без ограничения (Shift+5), в интерфейсе её нет
+  const DEBUG_BUDGET_MS = 10;        // отладочная скорость: сколько мс кадра можно тратить на тики
+  const DEBUG_SAFETY_TICKS = 5000;   // и предохранитель от зависания, если часы не идут (например, в тестах)
   const FRAME_BUDGET_MS = 12;        // скорости 1–4: предел времени на тики за кадр, дальше — проседание скорости
   const MAX_CATCHUP_TICKS = 8;       // после неактивной вкладки догоняем не больше стольких тиков
   const SPEED_WINDOW_MS = 2000;      // окно измерения фактической скорости
@@ -180,8 +181,9 @@
     const clock = {
       get state() { return state; },
       setState(s) { state = s; acc = 0; last = null; alpha = 0; hist.length = 0; since = null; },
-      setSpeed(s) { s = Math.max(1, Math.min(MAX_SPEED, s | 0)); if (s !== state.speed) { state.speed = s; acc = Math.min(acc, s < MAX_SPEED ? tickMs(s) : 0); hist.length = 0; since = null; } },
-      faster() { clock.setSpeed(state.speed + 1); }, slower() { clock.setSpeed(state.speed - 1); },
+      // 1…MAX_SPEED — обычные скорости; DEBUG_SPEED — только явным вызовом (скрытая клавиша)
+      setSpeed(s) { s = s === DEBUG_SPEED ? s : Math.max(1, Math.min(MAX_SPEED, s | 0)); if (s !== state.speed) { state.speed = s; acc = Math.min(acc, s <= MAX_SPEED ? tickMs(s) : 0); hist.length = 0; since = null; } },
+      faster() { clock.setSpeed(Math.min(MAX_SPEED, Math.min(state.speed, MAX_SPEED) + 1)); }, slower() { clock.setSpeed(Math.min(state.speed, MAX_SPEED + 1) - 1); },
       pause() { state.paused = true; last = null; hist.length = 0; since = null; },
       resume() { state.paused = false; last = null; hist.length = 0; since = null; },
       toggle() { if (state.paused) clock.resume(); else clock.pause(); },
@@ -192,9 +194,9 @@
         if (last === null) { last = now; if (since === null) since = now; return 0; }
         const dt = Math.max(0, now - last); last = now;
         const t0 = perfNow(); let n = 0;
-        if (state.speed >= MAX_SPEED) {
-          // максимальная: столько тиков, сколько влезает в бюджет кадра (минимум один)
-          do { step(state, bus); n++; if (state.paused) break; } while (perfNow() - t0 < MAX_SPEED_BUDGET_MS && (!MAX_SPEED_TICKS_PER_FRAME || n < MAX_SPEED_TICKS_PER_FRAME));
+        if (state.speed > MAX_SPEED) {
+          // отладочная: столько тиков, сколько влезает в бюджет кадра (минимум один)
+          do { step(state, bus); n++; if (state.paused) break; } while (perfNow() - t0 < DEBUG_BUDGET_MS && n < DEBUG_SAFETY_TICKS);
           alpha = 1;
         } else {
           const tm = tickMs(state.speed);
@@ -217,7 +219,7 @@
         if (state.paused || !hist.length) return {tps: 0, mult: 0, lagging: false};
         const span = Math.max(1, now - Math.max(hist[0][0], since || hist[0][0]));
         const ticks = hist.reduce((a, h) => a + h[1], 0), tps = ticks * 1000 / span, mult = tps * BASE_TICK_MS / 1000;
-        const target = state.speed < MAX_SPEED ? SPEEDS[state.speed - 1] : null;
+        const target = state.speed <= MAX_SPEED ? SPEEDS[state.speed - 1] : null;
         const lagging = target !== null && span > 800 && mult < target * LAG_RATIO;
         return {tps, mult, lagging};
       },
@@ -226,7 +228,7 @@
   }
 
   return {
-    TICK_HOURS, BASE_TICK_MS, SPEEDS, MAX_SPEED, MAX_SPEED_BUDGET_MS, MAX_SPEED_TICKS_PER_FRAME, FRAME_BUDGET_MS, MAX_CATCHUP_TICKS, LAG_RATIO, EPOCH_DAYS,
+    TICK_HOURS, BASE_TICK_MS, SPEEDS, MAX_SPEED, DEBUG_SPEED, DEBUG_BUDGET_MS, FRAME_BUDGET_MS, MAX_CATCHUP_TICKS, LAG_RATIO, EPOCH_DAYS,
     MONTHS_GEN, MONTHS_NOM, WEEKDAYS,
     isLeap, daysInMonth, toHours, dateOf, formatDate, formatDay, parseDate,
     rngNext, rngInt, createState, serializeState, loadState,

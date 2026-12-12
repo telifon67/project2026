@@ -6,7 +6,7 @@
   game/map_data.js    — описание провинций (цвет, контур, соседи) и сценарий «Европа 1939» по умолчанию
 Запуск из корня проекта: python tools/build_1939.py
 """
-import json, math, os
+import json, math, os, sys
 import numpy as np
 import shapely
 from shapely.geometry import shape, Polygon, box
@@ -332,7 +332,15 @@ for lo in range(-30, 70, 10):
 for la in range(30, 80, 10):
     grat.append('M' + 'L'.join('%.0f,%.0f' % proj(lo, la) for lo in range(-35, 71)))
 
+# версия карты: при изменении геометрии — новая версия и таблица соответствия (см. tools/map_versions.py)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from map_versions import register, path_to_geom
+MAP_VERSION = register(OUT, {p['id']: path_to_geom(p['d']) for p in provinces},
+                       'build_1939.py: Европа 1939, 1 страна = 1 провинция')
+scenario['mapVersion'] = MAP_VERSION
+
 data = {
+    'mapVersion': MAP_VERSION,
     'view': [VX, VY, VW, VH], 'idScale': IDS,
     'provinces': provinces,
     'background': to_path(bg_geom.simplify(0.8, preserve_topology=True)),

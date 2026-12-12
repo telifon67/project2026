@@ -22,11 +22,18 @@ LON0, LAT0, R, proj() и VX, VY, VW, VH. Координаты в geojson — в 
   9) пишет tools/out/provinces_balanced.geojson, stats.txt и картинки debug_balanced.png,
      debug_owners_<год>.png, debug_zoom_<регион>.png.
 
+Шаг 4–5 (экспорт в игру):
+ 10) острова: 12 крупных (KEEP_ISLANDS) — отдельные провинции, мелкие — к ближайшей провинции своей ячейки;
+ 11) пишет game/map_data.js (прежний формат MAP_DATA + edges — общие участки границ соседей, b = 0 для
+     берега, + scenarios 1936 и 1939; scenario = 1936) и game/provinces.png, вызывает map_versions.register();
+     tools/out/debug_edges.png — картинка границ.
+
 Запуск из корня проекта: python tools/build_provinces.py
 Параметры (для опытов и tools/test_migration.py):
   --min-scale K, --max-scale K  — умножить MIN_AREA / MAX_AREA всех регионов на K;
   --out DIR                     — куда писать результаты вместо tools/out;
-  --no-images                   — не рисовать картинки шага 2–3 (быстрее).
+  --no-images                   — не рисовать картинки шага 2–3 (быстрее);
+  --game DIR                    — куда писать map_data.js и provinces.png (по умолчанию game/; при --out — никуда).
 """
 import argparse, ast, json, math, os, sys, urllib.request
 import numpy as np
@@ -67,6 +74,8 @@ _ap.add_argument('--min-scale', type=float, default=1.0, help='множител�
 _ap.add_argument('--max-scale', type=float, default=1.0, help='множитель MAX_AREA всех регионов')
 _ap.add_argument('--out', default=None, help='папка результатов (по умолчанию tools/out)')
 _ap.add_argument('--no-images', action='store_true', help='не рисовать картинки шага 2–3')
+_ap.add_argument('--game', default=None, help='куда писать map_data.js и provinces.png (по умолчанию game/, '
+                                              'а при --out — никуда)')
 ARGS = _ap.parse_args()
 if ARGS.out:
     OUT = os.path.abspath(ARGS.out)
@@ -464,6 +473,9 @@ EDITS = {
                'в world_1914 она болгарская', 'give', 'ROM', M(names=('Dobrich', 'Silistra'))),
         (1914, 'Нормандские острова — владение британской короны', 'give', 'ENG', M('JEY', 'GGY')),
         (1914, 'Мальта — британская колония', 'give', 'ENG', M('MLT')),
+        (1768, 'Корсика — французская; в world_1914 итальянская', 'give', 'FRA',
+         M(names=('Haute-Corse', 'Corse-du-Sud'))),
+        (1814, 'Фарерские острова — владение Дании; в world_1914 британские', 'give', 'DEN', M('FRO')),
         (1881, 'Граница Персии с Россией и Турцией (1828–1913) = современная граница Ирана',
          'give', 'PER', M('IRN')),
         (1913, 'Крит в составе Греции (Лондонский мир 1913); в world_1914 без имени',
@@ -497,10 +509,15 @@ EDITS = {
         (1899, 'Кувейт — британский протекторат, граница = современная', 'give', 'KUW', M('KWT')),
         (1936, 'Нормандские острова — владение британской короны', 'give', 'ENG', M('JEY', 'GGY')),
         (1936, 'Мальта — британская колония', 'give', 'ENG', M('MLT')),
+        (1936, 'Фарерские острова — владение Дании (британская оккупация только с 1940); в world_1938 британские',
+         'give', 'DEN', M('FRO')),
         (1918, 'Исландия — отдельное королевство в унии с Данией (1918); в world_1938 подписана как Denmark',
          'give', 'ICE', M('ISL')),
         (1920, 'Вольный город Данциг (1920–1939); в world_1938 его нет, контур как в build_1939.py',
          'give', 'DAN', G39['DAN']),
+        (1920, 'Восточная Пруссия в границах 1920–1939 гг. (контур из world_1930); в world_1938 её юг — '
+               'Варминско-Мазурское воеводство — ошибочно польский', 'give', 'GER',
+         M(names=('Warmian-Masurian Voivodeship',)).intersection(H(1930, 'East Prussia'))),
         (1938, 'Аншлюс (март 1938) откатываем: Австрия независима, граница = современная',
          'give', 'AUT', M('AUT')),
         (1938, 'Мюнхенское соглашение и Первый Венский арбитраж (осень 1938) откатываем: Чехословакия целая — '
@@ -910,6 +927,112 @@ for i in units:
             final.append({**base, 'geom': p, 'name': f'{name} — {suf}', 'key': f'{name_key}#{j + 1}'})
     else:
         final.append({**base, 'geom': geom})
+# ---------------------------------------------------------------- острова
+# Крупные острова из списка KEEP_ISLANDS — всегда отдельные провинции: если остров — не главный кусок
+# провинции (Борнхольм у Зеландии, Эланд у Кальмара), он вырезается в свою.
+# Остальные мелкие острова (провинция без сухопутных соседей и меньше MIN_AREA региона) приклеиваются
+# к ближайшей провинции той же ячейки не дальше ISLAND_MAX_DIST; дальше — остаются отдельными (Фареры).
+KEEP_ISLANDS = {  # код: (название, долгота, широта)
+    'MLT': ('Мальта', 14.45, 35.90), 'COR': ('Корсика', 9.1, 42.15), 'SAR': ('Сардиния', 9.0, 40.0),
+    'SIC': ('Сицилия', 14.1, 37.5), 'CRE': ('Крит', 24.9, 35.25), 'CYP': ('Кипр', 33.2, 35.05),
+    'RHO': ('Родос', 28.0, 36.2), 'MAJ': ('Майорка', 2.95, 39.6), 'GOT': ('Готланд', 18.5, 57.45),
+    'OLA': ('Эланд', 16.6, 56.7), 'BOR': ('Борнхольм', 14.9, 55.12), 'ICE': ('Исландия', -18.5, 64.9),
+}
+ISLAND_MAX_DIST = 60.0   # ед. карты (≈380 км)
+
+
+def island_cluster(seed):
+    """Все полигоны (провинция, номер части), связанные касанием с полигоном seed."""
+    parts = [(i, j, p) for i, f in enumerate(final) for j, p in enumerate(polys_of(f['geom']))]
+    tree = STRtree([p for _, _, p in parts])
+    todo, seen = [seed], {seed}
+    while todo:
+        k = todo.pop()
+        for n in tree.query(parts[k][2].buffer(0.01), predicate='intersects'):
+            if n not in seen:
+                seen.add(n)
+                todo.append(n)
+    return parts, seen
+
+
+n_carved = n_glued = 0
+keep_ids = set()   # id(f) провинций, лежащих на сохраняемых островах
+for code, (iname, lo, la) in KEEP_ISLANDS.items():
+    pt = shapely.Point(*proj(lo, la))
+    parts = [(i, j, p) for i, f in enumerate(final) for j, p in enumerate(polys_of(f['geom']))]
+    k0 = min(range(len(parts)), key=lambda k: parts[k][2].distance(pt))
+    if parts[k0][2].distance(pt) > 3:
+        print(f'  [острова] {iname}: не найден')
+        continue
+    parts, cl = island_cluster(k0)
+    in_cl = {}
+    for k in cl:
+        in_cl.setdefault(parts[k][0], []).append(parts[k][2])
+    # провинция «на острове», если её самый крупный кусок на нём (прочие её кусочки — соседние островки)
+    whole = [i for i in in_cl if any(p.equals(max(polys_of(final[i]['geom']), key=lambda q: q.area))
+                                     for p in in_cl[i])]
+    for i, ps in list(in_cl.items()):
+        if i in whole:
+            continue
+        # провинция с куском острова и землёй вне острова: остров — в свою провинцию
+        f = final[i]
+        isl = unary_union(ps)
+        f['geom'] = unary_union([p for p in polys_of(f['geom']) if not any(p.equals(q) for q in ps)])
+        same = [w for w in whole if final[w]['cell'] == f['cell']]
+        if same:
+            t = max(same, key=lambda w: final[w]['geom'].boundary.intersection(isl.buffer(0.05)).length)
+            final[t]['geom'] = unary_union([final[t]['geom'], isl])
+        else:
+            final.append({**f, 'geom': isl, 'name': iname, 'key': f"{f['key']}@{code}"})
+            whole.append(len(final) - 1)
+        n_carved += 1
+        print(f'  [острова] {iname} вырезан из «{f["name"]}»')
+    # мелкие провинции внутри острова (Меллиха на Мальте) — к соседу на том же острове той же ячейки
+    while True:
+        small = [w for w in whole if final[w]['geom'].area < REGIONS[final[w]['region']][1]
+                 and any(o != w and final[o]['cell'] == final[w]['cell'] for o in whole)]
+        if not small:
+            break
+        w = min(small, key=lambda w: final[w]['geom'].area)
+        o = min((o for o in whole if o != w and final[o]['cell'] == final[w]['cell']),
+                key=lambda o: final[o]['geom'].distance(final[w]['geom']))
+        final[o]['geom'] = unary_union([final[o]['geom'], final[w]['geom']])
+        final[w]['geom'] = Polygon()
+        whole.remove(w)
+    if len(whole) == 1:
+        final[whole[0]]['name'] = iname
+    for w in whole:
+        keep_ids.add(id(final[w]))
+final = [f for f in final if not f['geom'].is_empty]
+
+# мелкие острова — к ближайшей провинции той же ячейки (от меньших к большим)
+while True:
+    fg_ = np.array([f['geom'] for f in final], dtype=object)
+    tree = STRtree(fg_)
+    a_, b_ = tree.query(shapely.buffer(fg_, 0.01), predicate='intersects')
+    has_nb = np.zeros(len(final), bool)
+    has_nb[a_[a_ != b_]] = True
+    cand = [i for i, f in enumerate(final) if not has_nb[i] and id(f) not in keep_ids
+            and f['geom'].area < REGIONS[f['region']][1] and not f.get('_lonely')]
+    if not cand:
+        break
+    i = min(cand, key=lambda i: final[i]['geom'].area)
+    f = final[i]
+    same = [j for j, g in enumerate(final) if j != i and g['cell'] == f['cell']]
+    d = [final[j]['geom'].distance(f['geom']) for j in same]
+    if not same or min(d) > ISLAND_MAX_DIST:
+        f['_lonely'] = True
+        print(f'  [острова] «{f["name"]}» ({f["geom"].area:.1f} ед.²) — своей ячейки поблизости нет, остаётся')
+        continue
+    t = final[same[int(np.argmin(d))]]
+    t['geom'] = unary_union([t['geom'], f['geom']])
+    t['keys'] = sorted(set(t['keys']) | set(f['keys']))
+    if f['geom'].area > t['geom'].area - f['geom'].area and id(t) not in keep_ids:
+        t['name'], t['key'] = f['name'], f['key']
+    final.pop(i)
+    n_glued += 1
+print(f'  острова: вырезано из провинций {n_carved}, мелких приклеено {n_glued}, провинций {len(final)}')
+
 # одинаковые названия частей — с номерами
 cnt = {}
 for f in final:
@@ -1017,6 +1140,201 @@ with open(os.path.join(OUT, 'provinces_balanced.geojson'), 'w', encoding='utf-8'
                'years': HIST_YEARS,
                'countries': {t: {'name': n, 'color': c} for t, (n, c) in TAGS.items()},
                'features': feats}, fh, ensure_ascii=False, separators=(',', ':'))
+
+# ---------------------------------------------------------------- шаг 4–5: экспорт в игру
+# game/map_data.js (прежний формат MAP_DATA + edges и scenarios) и game/provinces.png.
+# Пишется только при обычной сборке (без --out) или в папку --game.
+GAME = ARGS.game or (None if ARGS.out else os.path.join(ROOT, 'game'))
+IDS = 3                      # пикселей служебной карты на единицу карты
+SCEN_DATES = {1936: ('Европа 1936', '1 января 1936'), 1939: ('Европа 1939', '1 сентября 1939')}
+# Страны, которых нет в сценарии build_1939.py: (название, цвет, флаг [тип, цвета...]).
+EXTRA_COUNTRIES = {
+    'AUT': ('Австрия', '#e9e2c4', ['h', '#ed2939', '#ffffff', '#ed2939']),
+    'CZE': ('Чехословакия', '#5f87b8', ['czech', '#ffffff', '#d7141a', '#11457e']),
+    'ALB': ('Албания', '#b0485a', ['plain', '#e41e20']),
+    'AND': ('Андорра', '#c9a0d0', ['v', '#10069f', '#fedf00', '#d50032']),
+    'EGY': ('Египет', '#d8c38a', ['crescent', '#0d7a3a', '#ffffff']),
+    'SYR': ('Сирия и Ливан (мандат Франции)', '#7fa3d8', ['h', '#007a3d', '#ffffff', '#000000']),
+    'PAL': ('Палестина (мандат Великобритании)', '#e08a8a', ['uk', '#012169', '#ffffff', '#c8102e']),
+    'IRQ': ('Ирак', '#8fb0a0', ['h', '#000000', '#ffffff', '#007a3d']),
+    'PER': ('Иран', '#b9c97a', ['h', '#239f40', '#ffffff', '#da0000']),
+    'SAU': ('Саудовская Аравия', '#a3a35f', ['plain', '#006c35']),
+    'KUW': ('Кувейт', '#c0a0c0', ['plain', '#ce1126']),
+    'TRJ': ('Трансиордания', '#d9a0a0', ['h', '#000000', '#ffffff', '#007a3d']),
+}
+
+
+def scen_countries():
+    """Страны, цвета и флаги текущего сценария игры: SCEN_COUNTRIES из build_1939.py (без запуска скрипта)."""
+    src = open(os.path.join(HERE, 'build_1939.py'), encoding='utf-8').read()
+    for n in ast.parse(src).body:
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'SCEN_COUNTRIES' for t in n.targets):
+            return {c: (name, col, flag) for c, name, col, flag in ast.literal_eval(n.value)}
+    sys.exit('В build_1939.py не найден SCEN_COUNTRIES')
+
+
+def ring_pts(r):
+    """Кольцо → целые координаты ×10 (точность 0,1 ед.) без повторов подряд и без замыкающей точки."""
+    out = []
+    for x, y in r.coords:
+        q = (int(round(x * 10)), int(round(y * 10)))
+        if not out or out[-1] != q:
+            out.append(q)
+    if len(out) > 1 and out[0] == out[-1]:
+        out.pop()
+    return out
+
+
+def path_of(rings):
+    return ''.join('M' + 'L'.join(f'{x / 10:.1f},{y / 10:.1f}' for x, y in r) + 'Z' for r in rings if len(r) >= 3)
+
+
+def chains(segs):
+    """Набор отрезков (p, q) → ломаные: соединяет отрезки с общими концами."""
+    adj = {}
+    for p, q in segs:
+        adj.setdefault(p, []).append(q)
+        adj.setdefault(q, []).append(p)
+    used, out = set(), []
+
+    def walk(start):
+        line, cur = [start], start
+        while True:
+            nxt = next((n for n in adj[cur] if (min(cur, n), max(cur, n)) not in used), None)
+            if nxt is None:
+                return line
+            used.add((min(cur, nxt), max(cur, nxt)))
+            line.append(nxt)
+            cur = nxt
+    # сначала от концов (узлы степени ≠ 2), потом замкнутые контуры
+    for p in sorted(adj, key=lambda p: len(adj[p]) == 2):
+        while any((min(p, n), max(p, n)) not in used for n in adj[p]):
+            out.append(walk(p))
+    return out
+
+
+def line_path(pts):
+    return 'M' + 'L'.join(f'{x / 10:.1f},{y / 10:.1f}' for x, y in pts)
+
+
+def export_game(game):
+    print('Экспорт в игру…')
+    ids = [f['id'] for f in final]
+    rings = {f['id']: [ring_pts(r) for p in polys_of(f['geom']) for r in [p.exterior, *p.interiors]] for f in final}
+    # общие дуги топологии: каждый отрезок контура принадлежит одной (берег) или двум провинциям
+    seg_owner = {}
+    for i, rs in rings.items():
+        for r in rs:
+            for k in range(len(r)):
+                p, q = r[k], r[(k + 1) % len(r)]
+                seg_owner.setdefault((min(p, q), max(p, q)), []).append(i)
+    vx0, vy0, vx1, vy1 = VX * 10, VY * 10, (VX + VW) * 10, (VY + VH) * 10
+    on_frame = lambda p, q: (p[0] == q[0] and p[0] in (vx0, vx1)) or (p[1] == q[1] and p[1] in (vy0, vy1))
+    pair_segs, bad = {}, 0
+    for s, own in seg_owner.items():
+        u = sorted(set(own))
+        if len(u) == 1 and len(own) == 1:
+            if on_frame(*s):
+                continue          # край окна карты — не берег
+            key = (u[0], 0)
+        elif len(u) == 2 and len(own) == 2:
+            key = (u[0], u[1])
+        else:
+            bad += 1
+            continue
+        pair_segs.setdefault(key, []).append(s)
+    edges, nb = [], {i: set() for i in ids}
+    for (a, b), segs in sorted(pair_segs.items(), key=lambda kv: (kv[0][0], kv[0][1] or 10 ** 9)):
+        ln = sum(math.dist(p, q) for p, q in segs) / 10
+        if b and ln > 0.05:
+            nb[a].add(b)
+            nb[b].add(a)
+        edges.append({'a': a, 'b': b, 'd': ''.join(line_path(c) for c in chains(segs))})
+    coast = sum(math.dist(p, q) for (a, b), ss in pair_segs.items() if b == 0 for p, q in ss) / 10
+    shore = LAND.boundary.difference(VIEW.exterior.buffer(0.05)).length
+    print(f'  границ между соседями: {sum(1 for e in edges if e["b"])}, береговых: {sum(1 for e in edges if not e["b"])}; '
+          f'длина берега {coast:.0f} ед. (по контуру суши {shore:.0f}); отрезков с ошибкой топологии: {bad}')
+
+    # цвета служебной карты: стабильные для номера провинции
+    rng = np.random.default_rng(2026)
+    used, rgb = {(0, 0, 0)}, {}
+    for i in sorted(ids):
+        while True:
+            c = tuple(int(v) for v in rng.integers(30, 256, 3))
+            if c not in used:
+                used.add(c)
+                rgb[i] = c
+                break
+    img = Image.new('RGB', (VW * IDS, VH * IDS), (0, 0, 0))
+    dr = ImageDraw.Draw(img)
+    tx = lambda r: [((x / 10 - VX) * IDS, (y / 10 - VY) * IDS) for x, y in r]
+    for f in sorted(final, key=lambda f: -f['area']):   # крупные сначала: анклавы рисуются поверх дыр
+        for p in polys_of(f['geom']):
+            ext, *holes = [ring_pts(r) for r in [p.exterior, *p.interiors]]
+            if len(ext) >= 3:
+                dr.polygon(tx(ext), fill=rgb[f['id']])
+            for h in holes:
+                if len(h) >= 3:
+                    dr.polygon(tx(h), fill=(0, 0, 0))
+    os.makedirs(game, exist_ok=True)
+    img.save(os.path.join(game, 'provinces.png'), optimize=True)
+    px = np.asarray(img).reshape(-1, 3).astype(np.int64)
+    seen = set(np.unique(px[:, 0] << 16 | px[:, 1] << 8 | px[:, 2]).tolist())
+    lost = [i for i in ids if (rgb[i][0] << 16 | rgb[i][1] << 8 | rgb[i][2]) not in seen]
+    if lost:
+        print(f'  ВНИМАНИЕ: на служебной карте нет пикселей у провинций {lost}')
+
+    provinces = [{'id': f['id'], 'key': f['key'], 'name': f['name'], 'rgb': list(rgb[f['id']]),
+                  'd': path_of(rings[f['id']]), 'lx': f['lx'], 'ly': f['ly'], 'area': f['area'],
+                  'nb': sorted(nb[f['id']])} for f in final]
+
+    # сценарии 1936 и 1939
+    base = scen_countries()
+    known = {**{t: (n, c, None) for t, (n, c) in TAGS.items()}, **EXTRA_COUNTRIES, **base}
+    order = list(base) + [t for t in EXTRA_COUNTRIES if t not in base]
+    scenarios = []
+    for y in (1936, 1939):
+        owners = {str(f['id']): f[f'owner_{y}'] for f in final}
+        present = set(owners.values())
+        tags = [t for t in order if t in present] + sorted(present - set(order))
+        cs = []
+        for t in tags:
+            n, col, fl = known.get(t, (t, '#888888', None))
+            fl = fl or ['plain', col]
+            cs.append({'id': t, 'name': n, 'color': col, 'flag': {'type': fl[0], 'colors': list(fl[1:])}})
+        name, date = SCEN_DATES[y]
+        scenarios.append({'name': name, 'date': date, 'year': y, 'countries': cs, 'owners': owners})
+        print(f'  сценарий {y}: государств {len(cs)}' +
+              (f', без цвета и флага: {", ".join(t for t in tags if t not in known)}' if any(t not in known for t in tags) else ''))
+
+    grat = []
+    for lo in range(-30, 70, 10):
+        grat.append('M' + 'L'.join('%.0f,%.0f' % proj(lo, la) for la in range(25, 76)))
+    for la in range(30, 80, 10):
+        grat.append('M' + 'L'.join('%.0f,%.0f' % proj(lo, la) for lo in range(-35, 71)))
+    rest = LAND.difference(unary_union([f['geom'] for f in final]))
+    bg = path_of([ring_pts(r) for p in polys_of(rest) if p.area > 0.4 for r in [p.exterior, *p.interiors]])
+
+    # версия карты (tools/map_versions.py): при изменении геометрии — новая версия и таблица соответствия
+    sys.path.insert(0, HERE)
+    from map_versions import register
+    mv = register(game, {f['id']: f['geom'] for f in final},
+                  f'build_provinces.py: {len(final)} провинций, границы 1914/1936/1939')
+    for s in scenarios:
+        s['mapVersion'] = mv
+    data = {'mapVersion': mv, 'view': [VX, VY, VW, VH], 'idScale': IDS, 'provinces': provinces,
+            'edges': edges, 'background': bg, 'graticule': ''.join(grat),
+            'scenario': scenarios[0], 'scenarios': scenarios}
+    with open(os.path.join(game, 'map_data.js'), 'w', encoding='utf-8') as fh:
+        fh.write('// Сгенерировано tools/build_provinces.py. Провинции: Natural Earth admin-1; исторические границы: '
+                 'historical-basemaps (GPL-3.0) с правками.\n')
+        fh.write('window.MAP_DATA = ' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';\n')
+    for fn in ['map_data.js', 'provinces.png']:
+        print(f'  {game}/{fn}: {os.path.getsize(os.path.join(game, fn)) // 1024} КБ')
+    return edges, rgb
+
+
+GAME_EDGES = export_game(GAME)[0] if GAME else None
 
 if ARGS.no_images:
     print(f'Сохранено: {OUT}/provinces_balanced.geojson, stats.txt, slivers.txt (картинки пропущены)')
@@ -1129,5 +1447,22 @@ for code, (title, (lo0, la0), (lo1, la1)) in ZOOMS.items():
     for j, p in enumerate(panels):
         sheet.paste(p, ((j % 2) * (w + 6), (j // 2) * (h + 6)))
     sheet.save(os.path.join(OUT, f'debug_zoom_{code}.png'), optimize=True)
+# границы для игры (edges): серые — внутри одного владельца 1936, чёрные — между владельцами, синие — берег
+if GAME_EDGES:
+    S = 3
+    img = Image.new('RGB', (VW * S, VH * S), (235, 232, 222))
+    dr = ImageDraw.Draw(img)
+    own = {f['id']: f['owner_1936'] for f in final}
+    for thin in (True, False):
+        for e in GAME_EDGES:
+            same = e['b'] and own[e['a']] == own[e['b']]
+            if same != thin:
+                continue
+            col, w = ((170, 170, 160), 1) if same else ((40, 90, 160), 2) if not e['b'] else ((20, 20, 20), 3)
+            for part in e['d'].split('M')[1:]:
+                pts = [((float(x) - VX) * S, (float(y) - VY) * S) for x, y in (q.split(',') for q in part.split('L'))]
+                dr.line(pts, fill=col, width=w)
+    dr.text((10, 10), f'Границы для игры (edges), владельцы 1936: {len(GAME_EDGES)} участков', fill=(0, 0, 0), font=font(28))
+    img.save(os.path.join(OUT, 'debug_edges.png'), optimize=True)
 print('Сохранено: tools/out/provinces_balanced.geojson, stats.txt, slivers.txt, debug_balanced.png, '
-      'debug_owners_*.png, debug_zoom_*.png')
+      'debug_owners_*.png, debug_zoom_*.png' + (', debug_edges.png' if GAME_EDGES else ''))

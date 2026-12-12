@@ -1,8 +1,12 @@
 """Названия провинций: game/data/province_names.json (пишет генератор) и province_names_overrides.json (правки руками).
 
-Формат обоих файлов: {ключ провинции: {"name": "...", "region": "...", "names": {"1936": "...", "1939": "..."}}}.
-  name   — название по умолчанию; region — административная единица, из которой выросла провинция;
-  names  — названия по годам сценариев (если в году название другое).
+Формат обоих файлов: {ключ провинции: {"name": "...", "region": "...", "names": {"1936": "...", "1939": "..."},
+  "cx": x, "cy": y, "cities": [{"name", "pop", "x", "y", "names"?}]}}.
+  name   — главный город провинции (tools/cities.py), без городов — название по региону;
+  region — административная единица, из которой выросла провинция;
+  names  — названия по годам сценариев (исторические — из game/data/city_names_historical.json);
+  cx, cy — точка главного города (стоянка армий, значок города), ед. карты; cities — до 3 крупных городов
+  (и столица страны, если она в провинции).
 Ключ — стабильный: код admin-1 Natural Earth (+ «#N» для частей поделённой единицы, «@код» для островов,
 «~N» при совпадении), а не номер id, поэтому правки переживают пересборку карты.
 
@@ -30,10 +34,16 @@ def dedupe_keys(final):
             f['key'] = f"{f['key']}~{n}"
 
 
-def generated(final, years):
-    return {f['key']: {'name': f['name'], 'region': f.get('rname') or f['name'],
-                       'names': {str(y): f['name'] for y in years}}
-            for f in sorted(final, key=lambda f: f['id'])}
+def generated(final, years, cities=None):
+    out = {}
+    for f in sorted(final, key=lambda f: f['id']):
+        c = (cities or {}).get(f['id'])
+        e = {'name': c['name'] if c else f['name'], 'region': f.get('rname') or f['name']}
+        e['names'] = dict(c['names']) if c else {str(y): f['name'] for y in years}
+        if c:
+            e.update(cx=c['cx'], cy=c['cy'], cities=c['cities'])
+        out[f['key']] = e
+    return out
 
 
 def merge(gen, ov):
@@ -43,7 +53,8 @@ def merge(gen, ov):
         o = ov.get(k) or {}
         names = {y: o['name'] for y in g['names']} if 'name' in o else dict(g['names'])
         names.update({str(y): n for y, n in (o.get('names') or {}).items()})
-        out[k] = {'name': o.get('name', g['name']), 'region': o.get('region', g['region']), 'names': names}
+        out[k] = {**g, **{x: v for x, v in o.items() if x not in ('name', 'region', 'names')},
+                  'name': o.get('name', g['name']), 'region': o.get('region', g['region']), 'names': names}
     return out
 
 
@@ -85,7 +96,7 @@ def carry(ov, keys_now, version, game_dir, migrations):
     return out, moved, lost
 
 
-def build(final, years, game_dir, version, migrations, out_dir):
+def build(final, years, game_dir, version, migrations, out_dir, cities=None):
     """Пишет game/data/province_names.json, ключи версии; возвращает {ключ: итоговое название по годам}."""
     data_dir = os.path.join(game_dir, 'data')
     keys_now = {f['id']: f['key'] for f in final}
@@ -93,7 +104,7 @@ def build(final, years, game_dir, version, migrations, out_dir):
     os.makedirs(hist, exist_ok=True)
     with open(os.path.join(hist, KEYS_FILE.format(version)), 'w', encoding='utf-8') as fh:
         json.dump({str(i): k for i, k in sorted(keys_now.items())}, fh, ensure_ascii=False, indent=0)
-    gen = generated(final, years)
+    gen = generated(final, years, cities)
     with open(os.path.join(data_dir, NAMES_JSON), 'w', encoding='utf-8') as fh:
         fh.write('{\n' + ',\n'.join(f'{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}'
                                     for k, v in gen.items()) + '\n}\n')

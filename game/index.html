@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Европа 1939</title>
-<meta name="claude:search" content="Карта Европы 1939 года для глобальной стратегии с редактором сценариев. Видимая карта нейтральная, тёмно-зелёная с рельефом; под ней служебная карта провинций с уникальными цветами для кликов. В редакторе можно создать государство с названием, цветом и флагом и раздать ему провинции, в игре — выбрать страну.">
+<title>Европа 1936</title>
+<meta name="claude:search" content="Карта Европы 1936 и 1939 годов (сотни провинций) для глобальной стратегии с редактором сценариев. Видимая карта нейтральная, тёмно-зелёная с рельефом; под ней служебная карта провинций с уникальными цветами для кликов. В редакторе можно создать государство с названием, цветом и флагом и раздать ему провинции, в игре — выбрать страну.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Russo+One&family=PT+Sans:wght@400;700&display=swap">
 <style>
@@ -79,8 +79,8 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
 </head>
 <body>
 <header>
-  <h1 id="title">Европа 1939</h1>
-  <span class="date" id="date">Август 1939</span>
+  <h1 id="title">Европа 1936</h1>
+  <span class="date" id="date">1 января 1936</span>
   <div class="tabs">
     <button id="tGame" class="on">Игра</button>
     <button id="tEdit">Редактор сценария</button>
@@ -120,6 +120,43 @@ for (const p of D.provinces) {
   byColor.set((p.rgb[0] << 16) | (p.rgb[1] << 8) | p.rgb[2], p.id);
 }
 const bgPath = new Path2D(D.background);
+// Границы — общие участки контуров соседей (edges: b = 0 — берег). Path2D каждого участка строятся один раз,
+// группы «тонкие / толстые» пересобираются только при изменении владельцев (ownersVer).
+const EDGES = (D.edges || []).map(e => ({a: e.a, b: e.b, d: e.d}));
+const coastPath = new Path2D(EDGES.filter(e => !e.b).map(e => e.d).join(''));
+let ownersVer = 0, grpVer = -1, thinPath = null, thickPath = null, labelCache = null;
+const borderCache = new Map();
+function edgeGroups() {
+  if (grpVer === ownersVer) return;
+  let thin = '', thick = '';
+  for (const e of EDGES) {
+    if (!e.b) continue;
+    if ((scen.owners[e.a] || '') === (scen.owners[e.b] || '')) thin += e.d; else thick += e.d;
+  }
+  thinPath = new Path2D(thin); thickPath = new Path2D(thick);
+  borderCache.clear(); labelCache = null; grpVer = ownersVer;
+}
+function borderOf(cid) { // контур государства: границы с другими владельцами и его берег
+  edgeGroups();
+  if (!borderCache.has(cid)) {
+    let d = '';
+    for (const e of EDGES) {
+      const ia = scen.owners[e.a] === cid, ib = e.b ? scen.owners[e.b] === cid : false;
+      if (ia !== ib) d += e.d;
+    }
+    borderCache.set(cid, new Path2D(d));
+  }
+  return borderCache.get(cid);
+}
+let nbPath = null; // отладочный слой «Соседи»: линии между центрами соседних провинций
+function neighbourPath() {
+  if (!nbPath) {
+    let d = '';
+    for (const p of D.provinces) for (const n of p.nb) if (n > p.id && P[n]) d += `M${p.lx},${p.ly}L${P[n].lx},${P[n].ly}`;
+    nbPath = new Path2D(d);
+  }
+  return nbPath;
+}
 
 // ---------- сценарий ----------
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -159,14 +196,15 @@ const country = id => scen.countries.find(c => c.id === id);
 const ownerOf = pid => country(scen.owners[pid]);
 const provsOf = cid => Object.keys(scen.owners).filter(k => scen.owners[k] === cid).map(Number).filter(k => P[k]);
 const areaOf = cid => provsOf(cid).reduce((s, p) => s + P[p].area, 0);
-function save() { scen.mapVersion = MAPV; try { localStorage.setItem(KEY, JSON.stringify(scen)); } catch (e) {} }
+function save() { scen.mapVersion = MAPV; ownersVer++; try { localStorage.setItem(KEY, JSON.stringify(scen)); } catch (e) {} }
 const undo = [];
 function snap() { undo.push(JSON.stringify(scen)); if (undo.length > 60) undo.shift(); }
 function doUndo() { if (!undo.length) return; scen = JSON.parse(undo.pop()); flagCache.clear(); save(); refresh(); }
+const scenOf = y => (D.scenarios || [D.scenario]).find(s => s.year === y) || D.scenario;
 
 // ---------- флаги ----------
-const FLAG_TYPES = {plain:'Однотонный', h:'Горизонтальные полосы', v:'Вертикальные полосы', nordic:'Скандинавский крест', plus:'Прямой крест', swiss:'Швейцарский крест', star:'Звезда в углу', crescent:'Полумесяц со звездой', uk:'Британский', img:'Своя картинка'};
-const FLAG_DEFAULT = {plain: 1, h: 3, v: 3, nordic: 2, plus: 2, swiss: 2, star: 2, crescent: 2, uk: 3};
+const FLAG_TYPES = {plain:'Однотонный', h:'Горизонтальные полосы', v:'Вертикальные полосы', nordic:'Скандинавский крест', plus:'Прямой крест', swiss:'Швейцарский крест', star:'Звезда в углу', crescent:'Полумесяц со звездой', uk:'Британский', czech:'Треугольник у древка', img:'Своя картинка'};
+const FLAG_DEFAULT = {plain: 1, h: 3, v: 3, nordic: 2, plus: 2, swiss: 2, star: 2, crescent: 2, uk: 3, czech: 3};
 const flagCache = new Map();
 function star(g, cx, cy, r) {
   g.beginPath();
@@ -190,6 +228,9 @@ function drawFlag(g, w, h, f) {
     g.fillStyle = c[1] || '#fff'; g.beginPath(); g.arc(w * .38, h / 2, h * .26, 0, 7); g.fill();
     g.fillStyle = c[0]; g.beginPath(); g.arc(w * .43, h / 2, h * .21, 0, 7); g.fill();
     g.fillStyle = c[1] || '#fff'; star(g, w * .6, h / 2, h * .11);
+  } else if (t === 'czech') {
+    g.fillStyle = c[1] || '#d7141a'; g.fillRect(0, h / 2, w, h / 2);
+    g.fillStyle = c[2] || '#11457e'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w / 2, h / 2); g.lineTo(0, h); g.closePath(); g.fill();
   } else if (t === 'uk') {
     const wh = c[1] || '#fff', rd = c[2] || '#c8102e';
     g.strokeStyle = wh; g.lineWidth = h * .2; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke();
@@ -218,7 +259,7 @@ idImg.onload = () => {
   idCanvas = document.createElement('canvas'); idCanvas.width = idImg.width; idCanvas.height = idImg.height;
   const g = idCanvas.getContext('2d', {willReadFrequently: true}); g.drawImage(idImg, 0, 0);
   try { idPix = g.getImageData(0, 0, idCanvas.width, idCanvas.height).data; } catch (e) { buildIdFallback(); }
-  draw();
+  labelCache = null; draw();
 };
 idImg.onerror = buildIdFallback;
 function buildIdFallback() { // если файл служебной карты недоступен — рисуем её из контуров
@@ -276,34 +317,80 @@ function render() {
   } else {
     ctx.drawImage(terrain, VX, VY, VW, VH);
     ctx.fillStyle = 'rgba(30,30,28,.5)'; ctx.fill(bgPath);
-    if (layer === 'pol') for (const p of D.provinces) {
+    const pol = layer === 'pol' || layer === 'nb';
+    if (pol) for (const p of D.provinces) {
       const c = ownerOf(p.id); if (!c) continue;
       ctx.fillStyle = rgba(c.color, paint && c.id === paint ? .8 : .58); ctx.fill(p.path);
     }
     if (hov) { ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill(P[hov].path); }
-    ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(8,14,10,.75)'; ctx.lineWidth = 1.1 / k;
-    for (const p of D.provinces) ctx.stroke(p.path);
+    // границы: толщина в пикселях экрана, от масштаба не зависит
+    edgeGroups(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(12,20,16,.32)'; ctx.lineWidth = .7 / k; ctx.stroke(thinPath);
+    ctx.strokeStyle = 'rgba(14,26,34,.8)'; ctx.lineWidth = 1.3 / k; ctx.stroke(coastPath);
+    ctx.strokeStyle = 'rgba(8,10,8,.9)'; ctx.lineWidth = 2.1 / k; ctx.stroke(thickPath);
+    if (layer === 'nb') {
+      ctx.strokeStyle = 'rgba(255,240,120,.85)'; ctx.lineWidth = 1 / k; ctx.stroke(neighbourPath());
+      ctx.fillStyle = '#ffe14d';
+      for (const p of D.provinces) { ctx.beginPath(); ctx.arc(p.lx, p.ly, 1.8 / k, 0, 7); ctx.fill(); }
+    }
   }
   const ring = (pid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(P[pid].path); };
-  if (mode === 'game' && me && layer !== 'id') for (const pid of provsOf(me)) ring(pid, '#ffc93c', 2.4);
-  if (paint) { ctx.setLineDash([4 / k, 3 / k]); for (const pid of provsOf(paint)) ring(pid, '#fff', 1.6); ctx.setLineDash([]); }
+  const outline = (cid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(borderOf(cid)); };
+  if (mode === 'game' && me && layer !== 'id') outline(me, '#ffc93c', 2.4);
+  if (paint) { ctx.setLineDash([4 / k, 3 / k]); outline(paint, '#fff', 1.8); ctx.setLineDash([]); }
   if (panelView === 'migr' && migReport) { ctx.setLineDash([3 / k, 2 / k]); for (const a of migReport.amb) ring(a.id, '#ffc93c', 2); ctx.setLineDash([]); }
   if (sel) ring(sel, '#fff', 2.6);
-  // подписи государств
+  // подписи государств: по центру масс провинций, размер — от суммарной площади
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (layer !== 'pol') return;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  for (const c of scen.countries) {
-    const ps = provsOf(c.id); if (!ps.length) continue;
-    let area = 0, big = P[ps[0]];
-    for (const pid of ps) { area += P[pid].area; if (P[pid].area > big.area) big = P[pid]; }
-    const fs = Math.min(30, Math.sqrt(area) * k / 6.5); if (fs < 10) continue;
-    const sx = (big.lx - cam.x) * k + W / 2, sy = (big.ly - cam.y) * k + H / 2;
+  for (const L of countryLabels()) {
+    const fs = Math.min(34, Math.sqrt(L.area) * k / 6.5); if (fs < 10) continue;
+    const sx = (L.x - cam.x) * k + W / 2, sy = (L.y - cam.y) * k + H / 2;
     if (sx < -300 || sx > W + 300 || sy < -60 || sy > H + 60) continue;
     ctx.font = `${fs.toFixed(1)}px "Russo One", sans-serif`;
-    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(c.name, sx, sy);
-    ctx.fillStyle = '#fff'; ctx.fillText(c.name, sx, sy);
+    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(L.name, sx, sy);
+    ctx.fillStyle = '#fff'; ctx.fillText(L.name, sx, sy);
   }
+}
+// Подписи считаются заново только при изменении владельцев. Части государства, не связанные по суше
+// (Франция и Алжир), подписываются отдельно, если часть не меньше трети самой крупной; размер главной
+// подписи — от суммарной площади остальных провинций. Мелкие отдельные владения (Кипр, Мальта)
+// своей подписи не получают и центр масс главной части не сдвигают.
+function countryLabels() {
+  edgeGroups();
+  if (labelCache) return labelCache;
+  const out = [];
+  for (const c of scen.countries) {
+    const ps = provsOf(c.id); if (!ps.length) continue;
+    const mine = new Set(ps), seen = new Set(), comps = [];
+    for (const s0 of ps) {
+      if (seen.has(s0)) continue;
+      const comp = [], st = [s0]; seen.add(s0);
+      while (st.length) { const q = st.pop(); comp.push(q); for (const n of P[q].nb) if (mine.has(n) && !seen.has(n)) { seen.add(n); st.push(n); } }
+      comps.push({ids: comp, area: comp.reduce((a, q) => a + P[q].area, 0)});
+    }
+    // главная часть — с наибольшим числом провинций (метрополия, а не пустыня колонии)
+    comps.sort((a, b) => b.ids.length - a.ids.length || b.area - a.area);
+    const big = Math.max(...comps.map(q => q.area));
+    const own = comps.filter((cm, i) => i && cm.area >= big / 3);   // подписываются отдельно
+    const total = comps.reduce((a, q) => a + q.area, 0) - own.reduce((a, q) => a + q.area, 0);
+    comps.forEach((cm, i) => {
+      if (i && !own.includes(cm)) return;
+      let x = 0, y = 0;
+      for (const q of cm.ids) { x += P[q].lx * P[q].area; y += P[q].ly * P[q].area; }
+      x /= cm.area; y /= cm.area;
+      // центр масс вне своей земли (изогнутая страна) — берём центр ближайшей своей провинции
+      const hit = pick(x, y);
+      if (!hit || !cm.ids.includes(hit)) {
+        let best = cm.ids[0], bd = Infinity;
+        for (const q of cm.ids) { const d = (P[q].lx - x) ** 2 + (P[q].ly - y) ** 2; if (d < bd) { bd = d; best = q; } }
+        x = P[best].lx; y = P[best].ly;
+      }
+      out.push({name: c.name, x, y, area: i ? cm.area : total});
+    });
+  }
+  return (labelCache = idPix ? out : null) || out;
 }
 document.fonts && document.fonts.ready.then(draw);
 
@@ -368,7 +455,7 @@ $('tGame').onclick = () => setMode('game');
 $('tEdit').onclick = () => setMode('edit');
 function setMode(m) {
   mode = m; paint = null; form = null; panelView = null;
-  if (m === 'game' && layer === 'id') layer = 'pol';
+  if (m === 'game' && (layer === 'id' || layer === 'nb')) layer = 'pol';
   $('tGame').classList.toggle('on', m === 'game'); $('tEdit').classList.toggle('on', m === 'edit');
   refresh();
 }
@@ -394,7 +481,7 @@ function refresh() {
   bn.innerHTML = pc ? `${flagImg(pc)}<span>Провинции для «<b>${esc(pc.name)}</b>»: нажимайте на карту</span><button class="btn sm" id="bUndo">Отменить</button><button class="btn sm gold" id="bDone">Готово</button>` : '';
   if (pc) { $('bDone').onclick = () => { paint = null; refresh(); }; $('bUndo').onclick = doUndo; }
   const L = [['pol', 'Политическая'], ['ter', 'Рельеф']];
-  if (mode === 'edit') L.push(['id', 'Карта ID']);
+  if (mode === 'edit') L.push(['nb', 'Соседи'], ['id', 'Карта ID']);
   $('layers').innerHTML = L.map(([k, n]) => `<button data-layer="${k}" class="${layer === k ? 'on' : ''}">${n}</button>`).join('');
   side.innerHTML = panelView === 'migr' ? migrPanel() : mode === 'game' ? gamePanel() : editPanel();
   bindPanel(); draw();
@@ -434,12 +521,13 @@ function editPanel() {
   return `${migNote()}<h2>Сценарий</h2>
     <label for="sName">Название</label><input type="text" id="sName" value="${esc(scen.name || '')}">
     <label for="sDate">Дата начала</label><input type="text" id="sDate" value="${esc(scen.date || '')}">
-    <div class="row2"><button class="btn warn" data-act="clear">Очистить карту</button><button class="btn" data-act="default">Загрузить «Европа 1939»</button></div>
-    <div class="row2"><button class="btn" data-act="io">Экспорт и импорт</button><button class="btn" data-act="undo" ${undo.length ? '' : 'disabled'}>Отменить шаг</button></div>
+    <div class="row2"><button class="btn" data-act="load1936">Загрузить 1936</button><button class="btn" data-act="load1939">Загрузить 1939</button></div>
+    <div class="row2"><button class="btn warn" data-act="clear">Очистить карту</button><button class="btn" data-act="io">Экспорт и импорт</button></div>
+    <button class="btn" data-act="undo" ${undo.length ? '' : 'disabled'}>Отменить шаг</button>
     <h3>Государства · ${scen.countries.length}</h3>
     <p class="hint">Чтобы создать государство, нажмите на свободную провинцию на карте. Нажмите на государство в списке, чтобы изменить его.</p>
     ${countryList('data-editc')}
-    <p class="note">Игрок видит нейтральную карту рельефа с цветами государств поверх неё. Клики считываются по служебной карте ID, где у каждой провинции свой уникальный цвет; посмотреть её можно кнопкой «Карта ID» над картой. Сейчас провинций ${D.provinces.length}: по одной на каждую страну в границах лета 1939 года. Источник границ: historical-basemaps (GPL-3.0), с правками. Версия карты: ${MAPV}.</p>`;
+    <p class="note">Игрок видит нейтральную карту рельефа с цветами государств поверх неё. Клики считываются по служебной карте ID, где у каждой провинции свой уникальный цвет; посмотреть её можно кнопкой «Карта ID» над картой. Сейчас провинций ${D.provinces.length}. Провинции — по административному делению Natural Earth, разрезанные по границам 1914, 1936 и 1939 годов. Источник исторических границ: historical-basemaps (GPL-3.0), с правками. Слой «Соседи» показывает, какие провинции считаются соседними. Версия карты: ${MAPV}.</p>`;
 }
 
 function migNote() {
@@ -561,7 +649,7 @@ function act(a, b) {
     save(); form = null; refresh();
   });
   else if (a === 'clear') confirm2(b, 'clear', () => { snap(); scen = {name: scen.name || 'Новый сценарий', date: scen.date || '', mapVersion: MAPV, countries: [], owners: {}}; save(); sel = null; refresh(); });
-  else if (a === 'default') confirm2(b, 'def', () => { snap(); scen = clone(D.scenario); save(); sel = null; refresh(); });
+  else if (a === 'load1936' || a === 'load1939') confirm2(b, a, () => { snap(); scen = clone(scenOf(+a.slice(4))); scen.mapVersion = MAPV; flagCache.clear(); save(); sel = null; refresh(); });
   else if (a === 'copy') navigator.clipboard.writeText(JSON.stringify(scen, null, 1)).then(() => { b.textContent = 'Скопировано'; }, () => { $('ioOut').select(); b.textContent = 'Выделите текст и скопируйте вручную'; });
   else if (a === 'import') {
     try {

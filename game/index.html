@@ -35,6 +35,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
 .tools .plate{display:flex;align-items:center;gap:8px;padding:0 8px;font-size:14px;max-width:220px;white-space:nowrap;overflow:hidden}.tools .plate b{overflow:hidden;text-overflow:ellipsis}.tools .mut{color:var(--mut);font-weight:400}
 .tools select{width:auto;max-width:180px;min-height:36px;padding:4px 8px;font-size:14px}
 canvas{display:block;width:100%;height:100%}
+#gl{position:absolute;inset:0}#cv{position:relative}
 #tip{position:absolute;pointer-events:none;background:#08120de8;color:#fff;padding:5px 10px;border-radius:6px;font-size:14px;white-space:nowrap;display:none;transform:translate(14px,14px);box-shadow:0 2px 8px #0008}
 #tip small{color:var(--mut)}
 .layers{position:absolute;inset-inline-start:12px;top:12px;display:flex;gap:4px;flex-wrap:wrap;background:#08120dcc;padding:4px;border-radius:10px}
@@ -98,6 +99,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
 </header>
 <main>
   <div id="wrap">
+    <canvas id="gl"></canvas>
     <canvas id="cv"></canvas>
     <div id="tip"></div>
     <div class="layers" id="layers"></div>
@@ -114,6 +116,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
 <script src="map_data.js"></script>
 <script src="map_migrations.js"></script>
 <script src="migrate.js"></script>
+<script src="vendor/earcut.min.js"></script>
 <script>
 {
 const D = window.MAP_DATA, [VX, VY, VW, VH] = D.view;
@@ -317,8 +320,8 @@ let tool = null, brushC = null;
 const multi = new Set();
 function draw() { if (!raf) raf = requestAnimationFrame(render); }
 const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
-function render() {
-  raf = 0;
+// Запасной вариант без WebGL2: всё рисуется через Canvas 2D, как раньше.
+function render2D() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0c2433'; ctx.fillRect(0, 0, W, H);
   if (!ready) return;
   const k = cam.k;
@@ -376,6 +379,252 @@ function render() {
     ctx.fillStyle = '#fff'; ctx.fillText(L.name, sx, sy);
   }
 }
+// ---------- отрисовка на WebGL2 ----------
+// Геометрия строится один раз при загрузке: заливка всех провинций — один вершинный буфер (треугольники
+// earcut, у вершины атрибут provinceId), границы — экземпляры одного прямоугольника на каждый отрезок edges
+// (концы отрезка, a, b, путь вдоль линии для пунктира). Всё, что меняется, лежит в маленькой текстуре
+// «палитры» N×2: строка 0 — цвет заливки владельца и альфа, строка 1 — номер владельца и флаги провинции
+// (подсветка, выделение…). Смена владельца или флага — обновление одного пикселя, без пересборки буферов.
+// Тип границы (тонкая / толстая / береговая) шейдер определяет сам по номерам владельцев a и b.
+// Подписи, рамка выделения и слой «Соседи» — на прозрачном 2D-canvas поверх.
+const FL_HOVER = 1, FL_MULTI = 2, FL_SEL = 4, FL_AMB = 8;
+let GL = null;
+function initGL() {
+  const can = $('gl');
+  const gl = can && window.earcut && can.getContext('webgl2', {antialias: true, premultipliedAlpha: true, alpha: false});
+  if (!gl) return null;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const prog = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+    return {p, u}; };
+  const CAM = `uniform vec4 uCam; uniform vec2 uRes;
+    vec2 toScreen(vec2 m) { return (m - uCam.xy) * uCam.z + uRes * .5; }
+    vec4 toClip(vec2 s) { return vec4(s / uRes * 2. - 1., 0., 1.) * vec4(1., -1., 1., 1.); }`;
+  // рельеф (или служебная карта ID) — прямоугольник окна карты
+  const pImg = prog(`#version 300 es
+    in vec2 aP; uniform vec4 uView; out vec2 vUV; ${CAM}
+    void main() { vUV = aP; gl_Position = toClip(toScreen(uView.xy + aP * uView.zw)); }`, `#version 300 es
+    precision highp float; in vec2 vUV; uniform sampler2D uTex; out vec4 o;
+    void main() { o = texture(uTex, vUV); }`);
+  // заливка провинций: цвет и флаги из палитры
+  const pFill = prog(`#version 300 es
+    in vec2 aP; in float aId; flat out int vId; ${CAM}
+    void main() { vId = int(aId); gl_Position = toClip(toScreen(aP)); }`, `#version 300 es
+    precision highp float; flat in int vId; uniform sampler2D uPal; uniform vec4 uHover; uniform float uFill; out vec4 o;
+    vec4 over(vec4 top, vec4 base) { return top + base * (1. - top.a); }  // цвета с умноженной альфой
+    void main() {
+      vec4 c = texelFetch(uPal, ivec2(vId, 0), 0); c.a *= uFill; c.rgb *= c.a;
+      int f = int(texelFetch(uPal, ivec2(vId, 1), 0).b * 255. + .5);
+      if ((f & 2) != 0) c = over(vec4(vec3(.28), .28), c);
+      if ((f & 1) != 0) c = over(vec4(uHover.rgb * uHover.a, uHover.a), c);
+      if (c.a <= 0.) discard;
+      o = c;
+    }`);
+  // границы: прямоугольник на отрезок, толщина в пикселях экрана
+  const pLine = prog(`#version 300 es
+    in vec2 aQ; in vec2 aP0; in vec2 aP1; in vec2 aAB; in vec2 aD;
+    uniform sampler2D uPal; uniform int uMode; uniform float uWidth; uniform int uOwner; uniform int uMask;
+    out float vAcross; out float vHalf; out float vDist; ${CAM}
+    int ownerOf(float id) { vec4 t = texelFetch(uPal, ivec2(int(id), 1), 0); return int(t.r * 255. + .5) + 256 * int(t.g * 255. + .5); }
+    int flagsOf(float id) { return int(texelFetch(uPal, ivec2(int(id), 1), 0).b * 255. + .5); }
+    void main() {
+      bool coast = aAB.y < .5, keep;
+      int oa = ownerOf(aAB.x), ob = coast ? 0 : ownerOf(aAB.y);
+      if (uMode == 0) keep = !coast && oa == ob;                  // тонкая: один владелец
+      else if (uMode == 1) keep = coast;                           // берег
+      else if (uMode == 2) keep = !coast && oa != ob;              // толстая: разные владельцы
+      else if (uMode == 3) keep = (oa == uOwner) != (ob == uOwner && !coast);  // контур государства
+      else keep = (flagsOf(aAB.x) & uMask) != 0 || (!coast && (flagsOf(aAB.y) & uMask) != 0);  // контур провинции
+      vec2 s0 = toScreen(aP0), s1 = toScreen(aP1), d = s1 - s0;
+      float len = length(d);
+      if (!keep || len < 1e-4) { gl_Position = vec4(2., 2., 2., 1.); return; }
+      vec2 t = d / len, n = vec2(-t.y, t.x);
+      float w = max(uWidth, 1.), h = w * .5 + 1.;                  // +1 px на сглаживание края
+      vec2 s = mix(s0, s1, aQ.x) + n * aQ.y * h + t * (aQ.x * 2. - 1.) * w * .5;
+      vAcross = aQ.y * h; vHalf = w * .5; vDist = mix(aD.x, aD.y, aQ.x) * uCam.z;
+      gl_Position = toClip(s);
+    }`, `#version 300 es
+    precision highp float; in float vAcross; in float vHalf; in float vDist;
+    uniform vec4 uColor; uniform float uWidth; uniform vec2 uDash; out vec4 o;
+    void main() {
+      if (uDash.x > 0. && mod(vDist, uDash.x + uDash.y) > uDash.x) discard;
+      float a = clamp(vHalf + .5 - abs(vAcross), 0., 1.) * min(uWidth, 1.) * uColor.a;
+      o = vec4(uColor.rgb * a, a);
+    }`);
+
+  // --- геометрия заливки ---
+  const parseRings = d => d.split('Z').filter(Boolean).map(r => r.slice(1).split('L').map(q => q.split(',').map(Number)));
+  const inside = (pt, ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
+  const pos = [], ids = [], idx = [];
+  for (const p of D.provinces) {
+    const rings = parseRings(p.d);
+    // дыры — кольца внутри другого кольца той же провинции; остальные — внешние контуры
+    const outer = [], holes = [];
+    rings.forEach((r, i) => { const pt = [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2];
+      (rings.some((o, j) => j !== i && o.length > 2 && inside(pt, o)) ? holes : outer).push(r); });
+    for (const o of outer) {
+      const flat = o.flat(), hi = [];
+      for (const h of holes) if (inside(h[0], o)) { hi.push(flat.length / 2); for (const q of h) flat.push(q[0], q[1]); }
+      const base = pos.length / 2, tri = earcut(flat, hi);
+      for (let i = 0; i < flat.length; i += 2) { pos.push(flat[i], flat[i + 1]); ids.push(p.id); }
+      for (const t of tri) idx.push(base + t);
+    }
+  }
+  const vaoFill = gl.createVertexArray(); gl.bindVertexArray(vaoFill);
+  const buf = (data, loc, size, divisor) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); if (divisor) gl.vertexAttribDivisor(loc, 1); };
+  buf(new Float32Array(pos), gl.getAttribLocation(pFill.p, 'aP'), 2);
+  buf(new Float32Array(ids), gl.getAttribLocation(pFill.p, 'aId'), 1);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+  const nFill = idx.length;
+
+  // --- геометрия границ: по экземпляру на отрезок ---
+  const p0 = [], p1 = [], ab = [], dd = [];
+  for (const e of EDGES) for (const ch of e.d.split('M').filter(Boolean)) {
+    const pts = ch.split('L').map(q => q.split(',').map(Number)); let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      p0.push(pts[i - 1][0], pts[i - 1][1]); p1.push(pts[i][0], pts[i][1]); ab.push(e.a, e.b); dd.push(acc, acc + l); acc += l;
+    }
+  }
+  const vaoLine = gl.createVertexArray(); gl.bindVertexArray(vaoLine);
+  buf(new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.getAttribLocation(pLine.p, 'aQ'), 2);
+  buf(new Float32Array(p0), gl.getAttribLocation(pLine.p, 'aP0'), 2, 1);
+  buf(new Float32Array(p1), gl.getAttribLocation(pLine.p, 'aP1'), 2, 1);
+  buf(new Float32Array(ab), gl.getAttribLocation(pLine.p, 'aAB'), 2, 1);
+  buf(new Float32Array(dd), gl.getAttribLocation(pLine.p, 'aD'), 2, 1);
+  const nSeg = p0.length / 2;
+
+  const vaoImg = gl.createVertexArray(); gl.bindVertexArray(vaoImg);
+  buf(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.getAttribLocation(pImg.p, 'aP'), 2);
+  gl.bindVertexArray(null);
+
+  // --- текстуры ---
+  const tex = (img, mip, nearest) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, nearest ? gl.NEAREST : mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t; };
+  const N = Math.max(...D.provinces.map(p => p.id)) + 1;
+  const pal = new Uint8Array(N * 8), want = new Uint8Array(N * 8);
+  const palTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, palTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, pal);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  return {gl, can, pImg, pFill, pLine, vaoFill, vaoLine, vaoImg, nFill, nSeg, tex, terrainTex: null, idTex: null, palTex, pal, want, N, cIndex: new Map()};
+}
+
+// палитра: желаемое состояние каждой провинции → обновить только изменившиеся пиксели
+function syncPalette(G) {
+  const {gl, pal, want, N} = G, ci = G.cIndex; ci.clear();
+  scen.countries.forEach((c, i) => ci.set(c.id, i + 1));
+  const amb = panelView === 'migr' && migReport ? new Set(migReport.amb.map(a => a.id)) : null;
+  want.fill(0);
+  for (const p of D.provinces) {
+    const cid = scen.owners[p.id], c = cid && country(cid), o0 = p.id * 4, o1 = (N + p.id) * 4;
+    if (c) { const n = parseInt(String(c.color).slice(1), 16) || 0;
+      want[o0] = n >> 16; want[o0 + 1] = (n >> 8) & 255; want[o0 + 2] = n & 255; want[o0 + 3] = Math.round((tool && c.id === brushC ? .78 : .58) * 255);
+      const k = ci.get(c.id); want[o1] = k & 255; want[o1 + 1] = k >> 8; }
+    want[o1 + 2] = (p.id === hov ? FL_HOVER : 0) | (multi.has(p.id) ? FL_MULTI : 0) | (p.id === sel ? FL_SEL : 0) | (amb && amb.has(p.id) ? FL_AMB : 0);
+  }
+  const changed = [];
+  for (let i = 0; i < N; i++) for (const r of [0, 1]) {
+    const o = (r * N + i) * 4;
+    if (pal[o] !== want[o] || pal[o + 1] !== want[o + 1] || pal[o + 2] !== want[o + 2] || pal[o + 3] !== want[o + 3]) changed.push([i, r]);
+  }
+  if (!changed.length) return 0;
+  gl.bindTexture(gl.TEXTURE_2D, G.palTex);
+  if (changed.length > 32) { pal.set(want); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, 2, gl.RGBA, gl.UNSIGNED_BYTE, pal); }
+  else for (const [i, r] of changed) { const o = (r * N + i) * 4; pal.set(want.subarray(o, o + 4), o); gl.texSubImage2D(gl.TEXTURE_2D, 0, i, r, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pal.subarray(o, o + 4)); }
+  return changed.length;
+}
+const hex4 = (h, a) => { const n = parseInt(String(h).slice(1), 16) || 0; return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, a]; };
+function renderGL() {
+  const G = GL, gl = G.gl, k = cam.k;
+  if (G.can.width !== cv.width || G.can.height !== cv.height) { G.can.width = cv.width; G.can.height = cv.height; }
+  gl.viewport(0, 0, G.can.width, G.can.height);
+  gl.clearColor(12 / 255, 36 / 255, 51 / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!ready) return;
+  if (!G.terrainTex) G.terrainTex = G.tex(terrain, true, false);
+  if (!G.idTex && idCanvas) G.idTex = G.tex(idCanvas, false, true);
+  syncPalette(G);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  const cam4 = [cam.x, cam.y, k, 0], res = [W, H];
+  const use = pr => { gl.useProgram(pr.p); gl.uniform4fv(pr.u.uCam, cam4); gl.uniform2fv(pr.u.uRes, res);
+    if (pr.u.uPal) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.palTex); gl.uniform1i(pr.u.uPal, 1); } };
+  // 1) рельеф или карта ID
+  use(G.pImg); gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, layer === 'id' ? (G.idTex || G.terrainTex) : G.terrainTex); gl.uniform1i(G.pImg.u.uTex, 0);
+  gl.uniform4fv(G.pImg.u.uView, [VX, VY, VW, VH]); gl.bindVertexArray(G.vaoImg); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const lines = (mode_, width, color, extra) => { gl.uniform1i(G.pLine.u.uMode, mode_); gl.uniform1f(G.pLine.u.uWidth, width); gl.uniform4fv(G.pLine.u.uColor, color);
+    gl.uniform2fv(G.pLine.u.uDash, (extra && extra.dash) || [0, 0]); gl.uniform1i(G.pLine.u.uOwner, (extra && extra.owner) || -1); gl.uniform1i(G.pLine.u.uMask, (extra && extra.mask) || 0);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, G.nSeg); };
+  if (layer !== 'id') {
+    // 2) заливка (на «Рельефе» — только подсветка и выделение)
+    use(G.pFill);
+    const bc = mode === 'edit' && (tool === 'brush' || tool === 'fill') && country(brushC);
+    gl.uniform4fv(G.pFill.u.uHover, bc ? hex4(bc.color, .9) : tool === 'eraser' && mode === 'edit' ? [20 / 255, 20 / 255, 20 / 255, .55] : [1, 1, 1, .14]);
+    gl.uniform1f(G.pFill.u.uFill, layer === 'pol' || layer === 'nb' ? 1 : 0);
+    gl.bindVertexArray(G.vaoFill); gl.drawElements(gl.TRIANGLES, G.nFill, gl.UNSIGNED_INT, 0);
+    // 3) границы: тонкие, берег, толстые
+    use(G.pLine); gl.bindVertexArray(G.vaoLine);
+    lines(0, .7, [12 / 255, 20 / 255, 16 / 255, .32]);
+    lines(1, 1.3, [14 / 255, 26 / 255, 34 / 255, .8]);
+    lines(2, 2.1, [8 / 255, 10 / 255, 8 / 255, .9]);
+  } else { use(G.pLine); gl.bindVertexArray(G.vaoLine); }
+  // 4) обводки поверх
+  if (mode === 'game' && me && layer !== 'id' && G.cIndex.get(me)) lines(3, 2.4, hex4('#ffc93c', 1), {owner: G.cIndex.get(me)});
+  if (mode === 'edit' && tool && G.cIndex.get(brushC)) lines(3, 1.8, [1, 1, 1, 1], {owner: G.cIndex.get(brushC), dash: [4, 3]});
+  if (multi.size) lines(4, 1.6, [1, 1, 1, 1], {mask: FL_MULTI, dash: [3, 2]});
+  if (panelView === 'migr' && migReport) lines(4, 2, hex4('#ffc93c', 1), {mask: FL_AMB, dash: [3, 2]});
+  if (sel) lines(4, 2.6, [1, 1, 1, 1], {mask: FL_SEL});
+  gl.bindVertexArray(null);
+}
+// 2D-слой поверх WebGL: подписи, рамка выделения, слой «Соседи»
+function renderOverlay() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (!ready) return;
+  const k = cam.k;
+  if (layer === 'nb') {
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - cam.x * k), dpr * (H / 2 - cam.y * k));
+    ctx.strokeStyle = 'rgba(255,240,120,.85)'; ctx.lineWidth = 1 / k; ctx.stroke(neighbourPath());
+    ctx.fillStyle = '#ffe14d';
+    for (const p of D.provinces) { ctx.beginPath(); ctx.arc(p.lx, p.ly, 1.8 / k, 0, 7); ctx.fill(); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  drawBoxAndLabels(k);
+}
+function drawBoxAndLabels(k) {
+  if (boxSel) {
+    const x = Math.min(boxSel.x0, boxSel.x1), y = Math.min(boxSel.y0, boxSel.y1), w = Math.abs(boxSel.x1 - boxSel.x0), h = Math.abs(boxSel.y1 - boxSel.y0);
+    ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+  }
+  if (layer !== 'pol') return;
+  // подписи: положения из countryLabels() (пересчёт только при смене владельцев), в кадре — перенос по камере
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const L of countryLabels()) {
+    const fs = Math.min(34, Math.sqrt(L.area) * k / 6.5); if (fs < 10) continue;
+    const sx = (L.x - cam.x) * k + W / 2, sy = (L.y - cam.y) * k + H / 2;
+    if (sx < -300 || sx > W + 300 || sy < -60 || sy > H + 60) continue;
+    ctx.font = `${fs.toFixed(1)}px "Russo One", sans-serif`;
+    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(L.name, sx, sy);
+    ctx.fillStyle = '#fff'; ctx.fillText(L.name, sx, sy);
+  }
+}
+function render() {
+  raf = 0;
+  if (GL) { try { renderGL(); renderOverlay(); return; } catch (e) { console.error('WebGL: ', e); disableGL(); } }
+  render2D();
+}
+function disableGL() { GL = null; const c = $('gl'); if (c) c.style.display = 'none'; }
+try { GL = initGL(); } catch (e) { console.error('WebGL2 недоступен, рисую через Canvas 2D:', e); GL = null; }
+if (!GL) disableGL();
+else $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); disableGL(); draw(); });
 // Подписи считаются заново только при изменении владельцев. Части государства, не связанные по суше
 // (Франция и Алжир), подписываются отдельно, если часть не меньше трети самой крупной; размер главной
 // подписи — от суммарной площади остальных провинций. Мелкие отдельные владения (Кипр, Мальта)

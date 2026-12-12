@@ -1333,7 +1333,15 @@ def export_game(game):
         s['mapVersion'] = mv
     # названия: game/data/province_names.json + ручные правки province_names_overrides.json (tools/province_names.py)
     from map_versions import load_migrations
-    pnames = province_names.build(final, [s['year'] for s in scenarios], game, mv, load_migrations(game), OUT)
+    # главные города провинций, исторические названия и столицы (tools/cities.py)
+    import cities as cities_mod
+    years = [s['year'] for s in scenarios]
+    caps = {c['capital'] for c in base if c.get('capital')}
+    city = cities_mod.assign(final, cities_mod.load_places(SOURCES, proj), years,
+                             os.path.join(game, 'data', 'city_names_historical.json'), caps, OUT)
+    pnames = province_names.build(final, years, game, mv, load_migrations(game), OUT, city)
+    cap_keys = cities_mod.find_capitals(base, pnames)
+    print(f'  [столицы] найдено: {len(cap_keys)} из {len(base)}')
     for p in provinces:
         p['name'] = pnames[p['key']]['name']
     data = {'mapVersion': mv, 'view': [VX, VY, VW, VH], 'idScale': IDS, 'provinces': provinces,
@@ -1461,6 +1469,30 @@ for code, (title, (lo0, la0), (lo1, la1)) in ZOOMS.items():
     for j, p in enumerate(panels):
         sheet.paste(p, ((j % 2) * (w + 6), (j // 2) * (h + 6)))
     sheet.save(os.path.join(OUT, f'debug_zoom_{code}.png'), optimize=True)
+# главные города провинций (tools/cities.py): точка и название 1939 года, Германия — Польша
+_pn = os.path.join(GAME, 'data', 'province_names.json') if GAME else None
+if _pn and os.path.exists(_pn):
+    PN = json.load(open(_pn, encoding='utf-8'))
+    xy = [proj(lo, la) for lo in np.linspace(5, 27, 9) for la in np.linspace(46.5, 56, 9)]
+    bb = (min(p[0] for p in xy), min(p[1] for p in xy), max(p[0] for p in xy), max(p[1] for p in xy))
+    S = 1400 / (bb[2] - bb[0])
+    img = render(S, bb, fill=lambda f: tag_color(f['owner_1939']), thick='owner_1939',
+                 title='Главные города провинций, названия 1939 (красные — исторические)')
+    dr = ImageDraw.Draw(img)
+    fnt = font(13)
+    for f in final:
+        e = PN.get(f['key'])
+        if not e or 'cx' not in e:
+            continue
+        x, y = (e['cx'] - bb[0]) * S, (e['cy'] - bb[1]) * S
+        if not (0 <= x < img.size[0] and 0 <= y < img.size[1]):
+            continue
+        n = e['names'].get('1939', e['name'])
+        hist = n != e['name']
+        dr.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(200, 0, 0) if hist else (0, 0, 0))
+        dr.text((x + 5, y), n, fill=(170, 0, 0) if hist else (0, 0, 0), font=fnt, anchor='lm', stroke_width=2,
+                stroke_fill=(255, 255, 255))
+    img.save(os.path.join(OUT, 'debug_cities.png'), optimize=True)
 # границы для игры (edges): серые — внутри одного владельца 1936, чёрные — между владельцами, синие — берег
 if GAME_EDGES:
     S = 3

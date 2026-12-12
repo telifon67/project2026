@@ -97,7 +97,7 @@ main.sideOff #sideHdl{inset-inline-end:0}
 #clock .speeds button{min-width:0;width:16px;padding:0;align-items:flex-end;min-height:36px}
 #clock .speeds button i{display:block;width:10px;border-radius:2px;background:#2f4239;transition:background-color .12s}
 #clock .speeds button.on i{background:#7ed39a}#clock.lag .speeds button.on i{background:var(--gold)}
-#clock.paused .speeds button.on i{background:#6f8a7b}
+#clock.paused .speeds button.on i{background:#6f8a7b}#clock.dbg .speeds button.on i{background:#c58bff}
 #clock .cpend{font-size:12px;color:var(--gold);padding:0 4px;white-space:nowrap}
 #clock .cgear svg{width:18px;height:18px}
 #apPop{position:absolute;inset-inline-end:12px;width:300px;background:#0e1813f7;border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px #000b;display:none;z-index:3}
@@ -489,7 +489,7 @@ const startSim = () => { if (!simRaf) simRaf = requestAnimationFrame(simLoop); }
 const stopSim = () => { if (simRaf) cancelAnimationFrame(simRaf); simRaf = 0; };
 function setPaused(p) { if (!gstate || mode !== 'game') return; if (p) clock.pause(); else { hideToast(); clock.resume(); startSim(); } updateClock(true); }
 function setSpeed(sp) { if (!gstate) return; clock.setSpeed(sp); updateClock(true); }
-const SPEED_NAME = ['', 'Скорость 1', 'Скорость 2', 'Скорость 3', 'Скорость 4', 'Скорость 5 — максимальная'];
+const SPEED_NAME = ['', 'Скорость 1 (×1)', 'Скорость 2 (×2)', 'Скорость 3 (×4)', 'Скорость 4 (×8)', 'Скорость 5 (×16)'];
 const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg>';
 function updateClock(full) {
@@ -509,6 +509,7 @@ function updateClock(full) {
   el.classList.toggle('paused', gstate.paused);
   const pb = $('cPause'); pb.innerHTML = gstate.paused ? PLAY_ICON : PAUSE_ICON;
   pb.setAttribute('aria-label', gstate.paused ? 'Продолжить (пробел)' : 'Пауза (пробел)'); pb.title = pb.getAttribute('aria-label');
+  el.classList.toggle('dbg', gstate.speed > GT.MAX_SPEED);   // отладочная скорость (Shift+5)
   $('cSpeeds').innerHTML = [1, 2, 3, 4, 5].map(i => `<button role="radio" data-speed="${i}" class="${i <= gstate.speed ? 'on' : ''}" aria-checked="${i === gstate.speed}" aria-label="${SPEED_NAME[i]}" title="${SPEED_NAME[i]} (клавиша ${i})"><i style="height:${8 + i * 4}px"></i></button>`).join('');
 }
 $('cPause').onclick = e => { setPaused(!gstate.paused); if (e.detail) e.currentTarget.blur(); };
@@ -1490,7 +1491,8 @@ addEventListener('keydown', e => {
   if (mode === 'game' && gstate && me && !busy && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.closest && e.target.closest('input,textarea,select'))) {
     // пробел — всегда пауза (как в HOI4), даже если фокус на кнопке; нажатие кнопки пробелом гасим и в keyup
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setPaused(!gstate.paused); return; }
-    if (/^[1-5]$/.test(e.key)) { e.preventDefault(); setSpeed(+e.key); return; }
+    if (e.shiftKey && e.code === 'Digit5') { e.preventDefault(); setSpeed(gstate.speed === GT.DEBUG_SPEED ? GT.MAX_SPEED : GT.DEBUG_SPEED); return; }   // скрытая отладочная скорость
+    if (!e.shiftKey && /^Digit[1-5]$|^Numpad[1-5]$/.test(e.code)) { e.preventDefault(); setSpeed(+e.code.slice(-1)); return; }
     if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') { e.preventDefault(); clock.faster(); updateClock(true); return; }
     if (e.key === '-' || e.key === '−' || e.code === 'NumpadSubtract') { e.preventDefault(); clock.slower(); updateClock(true); return; }
   }

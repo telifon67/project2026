@@ -62,16 +62,17 @@ function play(speed, realMs, frameMs, seed = 42) {
   bus.onDay(s => { if (T.rngNext(s) < .1) s.owners[3] = s.owners[3] === 'A' ? 'B' : 'A'; });
   bus.onMonth(s => { s.months = (s.months || 0) + 1; });
   T.registerCommand('test.add', (s, d) => { s.score += d; });
-  let now = 0; const clock = T.createClock(st, bus, {now: () => now, noBudget: true});
+  // часы: реальное время двигаем кадрами; в отладочной скорости каждый тик «стоит» 0,05 мс, чтобы бюджет кадра кончался
+  let now = 0; const clock = T.createClock(st, bus, {now: () => (speed === T.DEBUG_SPEED ? (now += .05) : now), noBudget: true});
   clock.setSpeed(speed); clock.resume();
   let issued = false;
   clock.frame(now);
   for (; now < realMs; ) { now += frameMs; clock.frame(now); if (!issued && st.ticks >= 10) { T.issueCommand(st, 'test.add', 1000); issued = true; } }
   return {st, clock};
 }
-test('скорость не влияет на результат: один и тот же период на скоростях 1–4', () => {
+test('скорость не влияет на результат: один и тот же период на скоростях 1–5', () => {
   const TICKS = 200, res = [];
-  for (const sp of [1, 2, 3, 4]) {
+  for (const sp of [1, 2, 3, 4, 5]) {
     const ms = TICKS * T.tickMs(sp);
     const {st} = play(sp, ms, 16);
     assert.ok(st.ticks >= TICKS - 1 && st.ticks <= TICKS, `скорость ${sp}: ${st.ticks} тиков`);
@@ -86,8 +87,8 @@ test('скорость не влияет на результат: один и т
   const ref = T.serializeState(res[0]);
   for (const s of res) assert.strictEqual(T.serializeState(s), ref);
 });
-test('скорость 5 и разный шаг кадров дают то же состояние', () => {
-  const a = play(5, 400, 16).st, b = play(1, 1e5, 33).st, c = play(3, 1e5 / 4, 7).st;
+test('отладочная скорость и разный шаг кадров дают то же состояние', () => {
+  const a = play(T.DEBUG_SPEED, 400, 16).st, b = play(1, 1e5, 33).st, c = play(3, 1e5 / 4, 7).st;
   const n = Math.min(a.ticks, b.ticks, c.ticks);
   assert.ok(n > 50, 'тиков ' + n);
   const bus = T.createBus();
@@ -156,6 +157,23 @@ test('тяжёлый тик: скорость проседает, тики не 
   assert.strictEqual(ticks, st.ticks);                                // каждый тик выполнен целиком, время = число тиков
   assert.ok(ticks < 5000 / T.tickMs(4) * .9, 'тиков ' + ticks);    // на скорости 4 было бы 40, вышло меньше
   assert.ok(clock.actual(now).lagging);
+});
+
+test('скорости: множители ×1…×16, «+» не поднимает выше 5, отладочная только явно', () => {
+  assert.deepStrictEqual(T.SPEEDS, [1, 2, 4, 8, 16]);
+  assert.strictEqual(T.MAX_SPEED, 5); assert.strictEqual(T.DEBUG_SPEED, 6);
+  assert.strictEqual(T.tickMs(5), 62.5);                         // день = 4 тика = 0,25 с
+  assert.strictEqual(T.tickMs(5) * 4 * 30, 7500);                // месяц из 30 дней = 7,5 с
+  const st = T.createState({}, {startHours: 0}), clock = T.createClock(st, T.createBus(), {now: () => 0});
+  clock.setSpeed(5); clock.faster(); assert.strictEqual(st.speed, 5);
+  clock.setSpeed(9); assert.strictEqual(st.speed, 5);
+  clock.setSpeed(T.DEBUG_SPEED); assert.strictEqual(st.speed, 6);
+  clock.slower(); assert.strictEqual(st.speed, 5);
+  clock.setSpeed(T.DEBUG_SPEED); clock.faster(); assert.strictEqual(st.speed, 5);
+  // скорость 5 идёт ровно ×16: за 1 с реального времени — 16 тиков
+  let now = 0; const s2 = T.createState({}, {startHours: 0}), c2 = T.createClock(s2, T.createBus(), {now: () => now, noBudget: true});
+  c2.setSpeed(5); c2.resume(); c2.frame(0); while (now < 1000) { now += 10; c2.frame(now); }
+  assert.strictEqual(s2.ticks, 16);
 });
 
 console.log(`\nвсе тесты прошли (${ok})`);

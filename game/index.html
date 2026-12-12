@@ -188,6 +188,8 @@ button{transition:filter .1s ease,transform .08s ease,background-color .12s ease
 button:not(:disabled):hover{filter:brightness(.88)}
 button:not(:disabled):active{transform:scale(.97)}
 .provbox{margin-top:18px;border:1px solid var(--line);border-radius:10px;padding:4px 12px 12px;background:#0f1813}
+.chk{display:inline-flex;align-items:center;gap:8px;margin:0 0 0 12px;cursor:pointer;color:var(--ink)}.chk input{width:18px;height:18px}
+input[type=color]:disabled{opacity:.45;cursor:not-allowed}
 .pfields{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.pfields label:first-child{grid-column:1 / -1}
 .pfields label{margin:0;font-size:13px;color:var(--mut)}.pfields input{margin-top:3px;padding:8px 6px;font-size:15px}
 .popbox{margin-top:10px}.popbox .row2{grid-template-columns:1fr;gap:6px}
@@ -286,16 +288,18 @@ const bgPath = new Path2D(D.background);
 // группы «тонкие / толстые» пересобираются только при изменении владельцев (ownersVer).
 const EDGES = (D.edges || []).map(e => ({a: e.a, b: e.b, d: e.d}));
 const coastPath = new Path2D(EDGES.filter(e => !e.b).map(e => e.d).join(''));
-let ownersVer = 0, grpVer = -1, thinPath = null, thickPath = null;
+let ownersVer = 0, grpVer = -1, thinPath = null, thickPath = null, midPath = null;
 const borderCache = new Map();
 function edgeGroups() {
   if (grpVer === ownersVer) return;
-  let thin = '', thick = '';
+  let thin = '', thick = '', mid = '';
+  const rootOf = id => { const c = scen.owners[id] && country(scen.owners[id]); return c ? c.root : ''; };
   for (const e of EDGES) {
     if (!e.b) continue;
-    if ((scen.owners[e.a] || '') === (scen.owners[e.b] || '')) thin += e.d; else thick += e.d;
+    if ((scen.owners[e.a] || '') === (scen.owners[e.b] || '')) thin += e.d;
+    else if (rootOf(e.a) && rootOf(e.a) === rootOf(e.b)) mid += e.d; else thick += e.d;
   }
-  thinPath = new Path2D(thin); thickPath = new Path2D(thick);
+  thinPath = new Path2D(thin); thickPath = new Path2D(thick); midPath = new Path2D(mid);
   borderCache.clear(); grpVer = ownersVer;
 }
 function borderOf(cid) { // контур государства: границы с другими владельцами и его берег
@@ -407,6 +411,7 @@ function normEntry(c) {
   else { e.custom = true; e.name = e.name || tag; e.color = e.color || '#888888'; e.flag = e.flag || {type: 'plain', colors: [e.color]}; }
   const lord = typeof c.overlord === 'string' ? c.overlord.trim() : '';
   if (lord && lord !== tag) { e.overlord = lord; e.subjectType = typeof c.subjectType === 'string' && c.subjectType ? c.subjectType : SUBJ_DEFAULT; }
+  if (c.ownColor === true) e.ownColor = true;
   return e;
 }
 function normCountries(s) {
@@ -424,13 +429,22 @@ function resolveC(e) {
   const b = BASE.get(e.tag) || {}, name = e.name || b.name || e.tag, color = e.color || b.color || '#888888';
   return {id: e.tag, tag: e.tag, name, short: e.short || b.short || name, color,
     flag: e.flag || b.flag || {type: 'plain', colors: [color]}, custom: !BASE.has(e.tag), capital: e.capital || b.capital || null,
-    overlord: e.overlord || null, subjectType: e.overlord ? e.subjectType || SUBJ_DEFAULT : null};
+    overlord: e.overlord || null, subjectType: e.overlord ? e.subjectType || SUBJ_DEFAULT : null, ownColor: !!e.ownColor, mapColor: color, root: e.tag};
 }
 let cCache = null;
+const SUBJ_TINT = .18;   // доля белого в цвете зависимой страны
+function mixWhite(hex, t) { const n = parseInt(String(hex).slice(1), 16) || 0, m = v => Math.round(v + (255 - v) * t);
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => m(v).toString(16).padStart(2, '0')).join(''); }
 function countries() {
   if (!cCache || cCache.s !== scen || cCache.v !== cVer || cCache.n !== scen.countries.length) {
-    const list = scen.countries.map(resolveC);
-    cCache = {s: scen, v: cVer, n: scen.countries.length, list, map: new Map(list.map(c => [c.id, c]))};
+    const list = scen.countries.map(resolveC), map = new Map(list.map(c => [c.id, c]));
+    // цвет на карте: зависимая без «Своего цвета» — цвет сюзерена, смешанный с белым на SUBJ_TINT (каждый уровень светлее);
+    // root — верхний сюзерен (империя): граница внутри империи средняя, с другими странами — толстая
+    const done = new Set(), fix = c => { if (done.has(c.id)) return; done.add(c.id);
+      const lord = c.overlord && map.get(c.overlord); if (!lord) return; fix(lord); c.root = lord.root;
+      if (!c.ownColor) c.mapColor = mixWhite(lord.mapColor, SUBJ_TINT); };
+    list.forEach(fix);
+    cCache = {s: scen, v: cVer, n: scen.countries.length, list, map};
   }
   return cCache.list;
 }
@@ -594,7 +608,7 @@ function setLord(cid, lord, type) {   // lord = null — сделать неза
   const e = entryOf(cid); if (!e) return;
   snap();
   if (lord && canBeLord(cid, lord)) { e.overlord = lord; e.subjectType = type || e.subjectType || SUBJ_DEFAULT; }
-  else { delete e.overlord; delete e.subjectType; }
+  else { delete e.overlord; delete e.subjectType; delete e.ownColor; }   // независимая — свой цвет
   save();
 }
 function save() { scen.mapVersion = MAPV; ownersVer++; cVer++; gameStale = true; try { localStorage.setItem(KEY, JSON.stringify(scen)); } catch (e) {} }
@@ -781,12 +795,12 @@ function render2D() {
     if (isData()) for (const p of D.provinces) { if (!scen.provinces[p.id]) continue; ctx.fillStyle = rgba(dataColor(p.id), DATA_ALPHA); ctx.fill(p.path); }
     if (pol) for (const p of D.provinces) {
       const c = ownerOf(p.id); if (!c) continue;
-      ctx.fillStyle = rgba(c.color, tool && c.id === brushC ? .78 : .58); ctx.fill(p.path);
+      ctx.fillStyle = rgba(c.mapColor, tool && c.id === brushC ? .78 : .58); ctx.fill(p.path);
     }
     if (multi.size) { ctx.fillStyle = 'rgba(255,255,255,.28)'; for (const id of multi) if (P[id]) ctx.fill(P[id].path); }
     if (hov) {
       const bc = mode === 'edit' && (tool === 'brush' || tool === 'fill' || tool === 'add') && country(brushC);
-      ctx.fillStyle = bc ? rgba(bc.color, .9) : tool === 'eraser' && mode === 'edit' ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.14)';
+      ctx.fillStyle = bc ? rgba(bc.mapColor, .9) : tool === 'eraser' && mode === 'edit' ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.14)';
       ctx.fill(P[hov].path);
     }
     // границы: толщина в пикселях экрана, от масштаба не зависит
@@ -796,6 +810,7 @@ function render2D() {
     if (fade > 0) { ctx.strokeStyle = `rgba(12,20,16,${(.32 * fade).toFixed(3)})`; ctx.lineWidth = .7 / k; ctx.stroke(thinPath); }
     const bw = borderWidth();
     ctx.strokeStyle = 'rgba(14,26,34,.85)'; ctx.lineWidth = bw / k; ctx.stroke(coastPath);
+    ctx.strokeStyle = 'rgba(8,10,8,.55)'; ctx.lineWidth = SUBJ_BORDER / k; ctx.stroke(midPath);
     ctx.strokeStyle = 'rgba(8,10,8,.9)'; ctx.lineWidth = bw / k; ctx.stroke(thickPath);
     if (layer === 'nb') {
       ctx.strokeStyle = 'rgba(255,240,120,.85)'; ctx.lineWidth = 1 / k; ctx.stroke(neighbourPath());
@@ -830,6 +845,7 @@ const selShown = () => sel && !(mode === 'edit' && (tool === 'brush' || tool ===
 // границы провинций внутри страны: полностью видны, когда провинция на экране от 40 px, исчезают ниже 15 px
 const FADE = [15, 40];
 // границы стран и берег: тонкая тёмная линия, ~0,75 px на всей карте, плавно до ~2 px к зуму ×8 и ближе
+const SUBJ_BORDER = .9;   // граница между сюзереном и зависимой: толще границ провинций, тоньше государственной (px)
 function borderWidth() { const t = Math.min(1, Math.max(0, Math.log(cam.k / k0) / Math.log(8))); return .75 + 1.25 * t * t * (3 - 2 * t); }
 const MED_SIDE = (a => a[a.length >> 1] || 0)(D.provinces.map(p => Math.sqrt(p.area)).sort((x, y) => x - y));
 let GL = null;
@@ -874,12 +890,15 @@ function initGL() {
     out float vAcross; out float vHalf; out float vDist; out float vFade; ${CAM}
     int ownerOf(float id) { vec4 t = texelFetch(uPal, ivec2(int(id), 1), 0); return int(t.r * 255. + .5) + 256 * int(t.g * 255. + .5); }
     int flagsOf(float id) { return int(texelFetch(uPal, ivec2(int(id), 1), 0).b * 255. + .5); }
+    int empireOf(float id) { return int(texelFetch(uPal, ivec2(int(id), 1), 0).a * 255. + .5); }
     void main() {
       bool coast = aAB.y < .5, keep;
       int oa = ownerOf(aAB.x), ob = coast ? 0 : ownerOf(aAB.y);
+      bool sameEmp = !coast && oa != 0 && ob != 0 && empireOf(aAB.x) == empireOf(aAB.y);
       if (uMode == 0) keep = !coast && oa == ob;                  // тонкая: один владелец
       else if (uMode == 1) keep = coast;                           // берег
-      else if (uMode == 2) keep = !coast && oa != ob;              // толстая: разные владельцы
+      else if (uMode == 2) keep = !coast && oa != ob && !sameEmp;  // толстая: разные государства (империи)
+      else if (uMode == 5) keep = oa != ob && sameEmp;             // средняя: сюзерен и зависимая, зависимые одной империи
       else if (uMode == 3) keep = (oa == uOwner) != (ob == uOwner && !coast);  // контур государства
       else keep = (flagsOf(aAB.x) & uMask) != 0 || (!coast && (flagsOf(aAB.y) & uMask) != 0);  // контур провинции
       // границы провинций внутри страны гаснут, когда провинции (среднее двух соседних) мельче uFade.y px на экране
@@ -990,15 +1009,15 @@ function initGL() {
 
 // палитра: желаемое состояние каждой провинции → обновить только изменившиеся пиксели
 function syncPalette(G) {
-  const {gl, pal, want, N} = G, ci = G.cIndex; ci.clear();
-  countries().forEach((c, i) => ci.set(c.id, i + 1));
+  const {gl, pal, want, N} = G, ci = G.cIndex, ei = new Map(); ci.clear();
+  countries().forEach((c, i) => { ci.set(c.id, i + 1); if (!ei.has(c.root)) ei.set(c.root, ei.size + 1); });
   const amb = panelView === 'migr' && migReport ? new Set(migReport.amb.map(a => a.id)) : null, data = isData();
   want.fill(0);
   for (const p of D.provinces) {
     const cid = scen.owners[p.id], c = cid && country(cid), o0 = p.id * 4, o1 = (N + p.id) * 4;
-    if (c) { const n = parseInt(String(c.color).slice(1), 16) || 0;
+    if (c) { const n = parseInt(String(c.mapColor).slice(1), 16) || 0;
       want[o0] = n >> 16; want[o0 + 1] = (n >> 8) & 255; want[o0 + 2] = n & 255; want[o0 + 3] = Math.round((tool && c.id === brushC ? .78 : .58) * 255);
-      const k = ci.get(c.id); want[o1] = k & 255; want[o1 + 1] = k >> 8; }
+      const k = ci.get(c.id); want[o1] = k & 255; want[o1 + 1] = k >> 8; want[o1 + 3] = (ei.get(c.root) || 0) & 255; }
     if (data) { const n = parseInt(dataColor(p.id).slice(1), 16);
       want[o0] = n >> 16; want[o0 + 1] = (n >> 8) & 255; want[o0 + 2] = n & 255; want[o0 + 3] = Math.round(DATA_ALPHA * 255); }
     want[o1 + 2] = (p.id === hov ? FL_HOVER : 0) | (multi.has(p.id) ? FL_MULTI : 0) | (p.id === selShown() ? FL_SEL : 0) | (amb && amb.has(p.id) ? FL_AMB : 0);
@@ -1040,7 +1059,7 @@ function renderGL() {
     // 2) заливка (на «Рельефе» — только подсветка и выделение)
     use(G.pFill);
     const bc = mode === 'edit' && (tool === 'brush' || tool === 'fill' || tool === 'add') && country(brushC);
-    gl.uniform4fv(G.pFill.u.uHover, bc ? hex4(bc.color, .9) : tool === 'eraser' && mode === 'edit' ? [20 / 255, 20 / 255, 20 / 255, .55] : [1, 1, 1, .14]);
+    gl.uniform4fv(G.pFill.u.uHover, bc ? hex4(bc.mapColor, .9) : tool === 'eraser' && mode === 'edit' ? [20 / 255, 20 / 255, 20 / 255, .55] : [1, 1, 1, .14]);
     gl.uniform1f(G.pFill.u.uFill, layer === 'pol' || layer === 'nb' || isData() ? 1 : 0);
     gl.bindVertexArray(G.vaoFill); gl.drawElements(gl.TRIANGLES, G.nFill, gl.UNSIGNED_INT, 0);
     // 3) границы: тонкие, берег, толстые
@@ -1048,6 +1067,7 @@ function renderGL() {
     lines(0, .7, [12 / 255, 20 / 255, 16 / 255, .32], {fade: FADE});
     const bw = borderWidth();
     lines(1, bw, [14 / 255, 26 / 255, 34 / 255, .85]);
+    lines(5, SUBJ_BORDER, [8 / 255, 10 / 255, 8 / 255, .55]);
     lines(2, bw, [8 / 255, 10 / 255, 8 / 255, .9]);
   } else { use(G.pLine); gl.bindVertexArray(G.vaoLine); }
   // 4) обводки поверх
@@ -1146,6 +1166,8 @@ function drawCities(k) {
 // обрезанная до центральных ~80% длины. Размер букв в единицах карты — 60% средней «толщины» территории поперёк
 // оси, межбуквенный интервал растягивает текст на длину кривой. Каждый кадр буквы ставятся по готовой кривой
 // с поворотом по касательной; при зуме подпись масштабируется вместе с картой.
+// зависимые подписываются мельче (SUBJ_LBL от обычного размера): на общем виде видна подпись сюзерена, зависимая — при приближении
+const SUBJ_LBL = .6;
 const LBL_MIN_PX = 9, LBL_PART = .25, LBL_BINS = 28, LBL_FONT = '"Russo One", sans-serif';
 let grid = null, labels = null, labelsKey = '', labelsWant = '', labelsTimer = 0;
 function buildGrid() { // клетка 1×1 единица карты → номер провинции (по центру клетки служебной карты)
@@ -1251,7 +1273,7 @@ function computeLabels() {
     const L = cum[M], text = [...String(p.c.short || p.c.name).toUpperCase()];
     const cw = text.map(ch => ctx.measureText(ch).width / 100), W100 = cw.reduce((a, b) => a + b, 0) || 1;
     // буквы: 60% толщины, но не крупнее, чем нужно, чтобы между ними остался воздух (короткие имена — СССР, ИРАК)
-    let fs = Math.min(thick * .6, L / (text.length * .75 + 1.6)), sp = 0;
+    let fs = Math.min(thick * .6, L / (text.length * .75 + 1.6)) * (p.c.overlord ? SUBJ_LBL : 1), sp = 0;
     if (W100 * fs > L * .98) fs = L * .98 / W100;
     else if (text.length > 1) sp = Math.min((L - W100 * fs) / (text.length - 1), fs * 1.6);
     const used = W100 * fs + sp * (text.length - 1);
@@ -1880,7 +1902,7 @@ function countryInfo(c, list) {
     <dl class="facts"><dt>Провинций</dt><dd>${provsOf(c.id).length.toLocaleString('ru-RU')}</dd>
       <dt>Площадь страны</dt><dd>${kmArea(own)}</dd>
       ${emp.length ? `<dt>Площадь империи</dt><dd>${kmArea(empA)}</dd>` : ''}
-      ${(st => `<dt>Население</dt><dd>${fmtN(st.pop)}</dd><dt>Средняя развитость</dt><dd>${fmt1(st.dev)}</dd><dt>Средняя инфраструктура</dt><dd>${fmt1(st.inf)}</dd>`)(statsOf(c.id))}</dl>
+      ${(st => `<dt>Население</dt><dd>${fmtN(st.pop)}</dd>${emp.length ? `<dt>Население империи</dt><dd>${fmtN(st.pop + emp.reduce((a, x) => a + statsOf(x.id).pop, 0))}</dd>` : ''}<dt>Средняя развитость</dt><dd>${fmt1(st.dev)}</dd><dt>Средняя инфраструктура</dt><dd>${fmt1(st.inf)}</dd>`)(statsOf(c.id))}</dl>
     ${mode === 'edit' && !list ? `<div class="popbox"><label for="cPop">Общее население</label><div class="row2"><input type="number" id="cPop" min="0" step="1000" value="${statsOf(c.id).pop}"><button class="btn" data-act="spreadPop" data-cid="${esc(c.id)}">Распределить по провинциям</button></div></div>` : ''}
     ${list && emp.length ? `<h3>Зависимые государства · ${emp.length}</h3><div class="list">${emp.map(x => { const via = x.overlord !== c.id && country(x.overlord);
       return `<button class="item" data-cty="${esc(x.id)}">${flagImg(x)}<span>${esc(x.name)}<br><small class="hint">${esc(subjName(x.subjectType))}${via ? ' · сюзерен: ' + esc(via.name) : ''}</small></span><span></span></button>`; }).join('')}</div>` : ''}
@@ -1975,7 +1997,9 @@ function formPanel() {
     ${f.id ? `<dl class="facts"><dt>Провинций</dt><dd>${provsOf(f.id).length}</dd><dt>Площадь</dt><dd>${kmArea(areaOf(f.id))}</dd></dl>` : ''}
     <label for="fName">Название</label><input type="text" id="fName" value="${esc(f.name)}" placeholder="Например, Королевство Север" maxlength="60">
     <label for="fShort">Короткое имя для подписи на карте</label><input type="text" id="fShort" value="${esc(f.short || '')}" placeholder="${esc(f.name || 'Как в названии')}" maxlength="30">
-    <label for="fColor">Цвет на карте</label><div class="cols"><input type="color" id="fColor" value="${esc(f.color)}"></div>
+    <label for="fColor">Цвет на карте</label><div class="cols"><input type="color" id="fColor" value="${esc(f.color)}" ${lord && !f.ownColor ? 'disabled' : ''}>
+      ${lord ? `<label class="chk"><input type="checkbox" id="fOwnColor" ${f.ownColor ? 'checked' : ''}><span>Свой цвет</span></label>` : ''}</div>
+    ${lord && !f.ownColor ? '<p class="hint">Зависимая страна окрашена в цвет сюзерена, чуть светлее. Включите «Свой цвет», чтобы использовать собственный.</p>' : ''}
     <label for="fType">Флаг</label><select id="fType">${Object.entries(FLAG_TYPES).map(([k, n]) => `<option value="${k}" ${fl.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
     ${isImg ? `<label for="fFile">Картинка флага (PNG или JPEG)</label><input type="file" id="fFile" accept="image/png,image/jpeg,image/webp,image/gif">`
       : `<label>Цвета флага</label><div class="cols">${fl.colors.map((c, i) => `<input type="color" data-fc="${i}" value="${esc(c)}" aria-label="Цвет ${i + 1}">`).join('')}
@@ -2047,6 +2071,7 @@ function bindPanel() {
   $('fName').oninput = e => { form.name = e.target.value; };
   $('fShort').oninput = e => { form.short = e.target.value; };
   $('fColor').oninput = e => { form.color = e.target.value; };
+  if ($('fOwnColor')) $('fOwnColor').onchange = e => { form.ownColor = e.target.checked; refresh(); };
   $('fSubj').onchange = e => { if (!form.overlord) return; form.subjectType = e.target.value; if (form.id) setLord(form.id, form.overlord, form.subjectType); };
   $('fType').onchange = e => {
     const t = e.target.value, old = form.flag.colors || [form.color];
@@ -2106,7 +2131,7 @@ function act(a, b) {
     const name = form.name.trim(); if (!name) { $('fName').placeholder = 'Введите название'; $('fName').focus(); return; }
     snap();
     const data = {name, short: (form.short || '').trim() || name, color: form.color, flag: form.flag};
-    if (form.id) setEntry(form.id, data);
+    if (form.id) { setEntry(form.id, data); const e = entryOf(form.id); if (e) { if (form.ownColor && e.overlord) e.ownColor = true; else delete e.ownColor; } }
     else { const id = newId(name); scen.countries.push({tag: id, ...data, custom: true, ...(form.overlord ? {overlord: form.overlord, subjectType: form.subjectType || SUBJ_DEFAULT} : {})}); if (form.origin) scen.owners[form.origin] = id; brushC = id; tool = 'add'; }
     save(); form = null; refresh();
   }

@@ -4,5 +4,8 @@
 {"id": "colony", "name": "Колония"},
 {"id": "protectorate", "name": "Протекторат"},
 {"id": "mandate", "name": "Мандат"},
-{"id": "reichskommissariat", "name": "Рейхскомиссариат"}
+{"id": "reichskommissariat", "name": "Рейхскомиссариат"},
+{"id": "governorate", "name": "Генерал-губернаторство"},
+{"id": "possession", "name": "Владение"},
+{"id": "union", "name": "Личная уния"}
 ]

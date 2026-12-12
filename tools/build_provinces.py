@@ -64,6 +64,13 @@ CLIP_LL = box(-45, 25, 100, 85)   # грубый фильтр в градуса�
 SIMPLIFY = 0.25                   # допуск упрощения, ед. карты (≈1,6 км)
 MIN_AREA = 8.0                    # порог площади осколка/провинции, ед.² (≈325 км²)
 MIN_COUNTRY = 1.0                 # страна меньше этого (Монако, Ватикан…) приклеивается к соседу
+KM_PER_UNIT = 6.371               # 1 ед. карты в км (R проекции = 1000, радиус Земли 6371 км); 1 ед.² ≈ 40,6 км²
+# Озёра (Natural Earth lakes 10m, tools/sources/ne_lakes.geojson.gz) вырезаются из суши, если площадь не меньше
+# порога. Берутся только природные озёра (featurecla Lake и Alkaline Lake — Ван, Туз): водохранилищ (Рыбинское,
+# Куйбышевское…) в 1936 г. не было. LAKE_NATURAL — природные озёра, которые Natural Earth отметил как водохранилища.
+LAKE_MIN_KM2 = 250
+LAKE_KINDS = {'Lake', 'Alkaline Lake'}
+LAKE_NATURAL = {"Lake Il'Men'"}   # Ильмень: подпор Новгородской ГЭС мал, озеро природное
 
 # ---------------------------------------------------------------- шаг 2–3: исторические границы и баланс
 HIST_YEARS = [1914, 1936, 1939]   # годы, чьи границы обязательны; 1936 — основной сценарий (1 января 1936)
@@ -177,6 +184,29 @@ for row in gdf.itertuples():
                  'name_en': row.name_en or row.name, 'country': row.adm0_a3,
                  'country_name': row.admin, 'geom': g})
 print('В окне view после обрезки:', len(recs))
+
+# ---------------------------------------------------------------- 2а) озёра
+LAKES = []
+for f in read_source('ne_lakes.geojson.gz'):
+    pr = f['properties']
+    if (pr.get('featurecla') not in LAKE_KINDS and pr.get('name') not in LAKE_NATURAL) or not f['geometry']:
+        continue
+    g = shapely.make_valid(shapely.geometry.shape(f['geometry'])).intersection(CLIP_LL)
+    if g.is_empty:
+        continue
+    g = shapely.make_valid(project(g)).intersection(VIEW)
+    if g.area * KM_PER_UNIT ** 2 >= LAKE_MIN_KM2:
+        LAKES.append((pr.get('name_ru') or pr.get('name') or '?', g))
+LAKES.sort(key=lambda t: -t[1].area)
+if LAKES:
+    lake_u = unary_union([g for _, g in LAKES])
+    from shapely.strtree import STRtree
+    lake_tree = STRtree([r['geom'] for r in recs])
+    for i in lake_tree.query(lake_u, predicate='intersects'):
+        recs[i]['geom'] = unary_union(polys_of(shapely.make_valid(recs[i]['geom'].difference(lake_u))))
+    recs = [r for r in recs if not r['geom'].is_empty and r['geom'].area > 0]
+    print(f'Озёр вырезано: {len(LAKES)} (от {LAKE_MIN_KM2} км²): ' +
+          ', '.join(f'{n} {g.area * KM_PER_UNIT ** 2:,.0f}'.replace(',', ' ') for n, g in LAKES[:12]) + '…')
 
 # ---------------------------------------------------------------- 3) упрощение как покрытие
 geoms = np.array([r['geom'] for r in recs], dtype=object)
@@ -633,6 +663,7 @@ LAYERS[1939] = fill_layer(apply_edits({t: g for t, g in l39.items() if not g.is_
 for y in HIST_YEARS:
     print(f'  {y}: стран на карте {len(LAYERS[y])}')
 
+
 # ---------------------------------------------------------------- разрезка провинций по границам всех лет
 print('Режу провинции по историческим границам…')
 GRID = 0.01
@@ -701,6 +732,86 @@ for p, idx in by_prov.items():
                         face_own[y][i] = main
                 snapped += 1
 print(f'  мелких отклонений исторических границ привязано к современным: {snapped}')
+
+# Щели между источниками: исторические границы (historical-basemaps) и современные (Natural Earth) оцифрованы
+# по-разному, и после разреза вдоль общей линии остаются тонкие полоски чужого владельца (Ирак/Трансиордания
+# в современной Саудовской Аравии, клочки у Ужгорода). Полоска — связный кусок современной провинции с одним
+# владельцем года, который не главный владелец этой провинции, при средней ширине 2·S/P меньше SLIVER_KM.
+# Она отходит соседу (другому владельцу) с самой длинной общей границей. Список — tools/out/border_slivers.txt.
+SLIVER_KM = 8             # полоска уже этого (км) — щель между источниками
+# Шире (до SLIVER_WIDE_KM) — только там, где граница 1914–1939 совпадает с современной и любая полоса — ошибка
+# источника: (владелец по источнику, современная страна). Шире 8 км бывают и настоящие участки, сменившие
+# владельца (Мемель, Пила, Дзялдово, Заользье, юг Словакии), поэтому общий порог узкий.
+SLIVER_WIDE_KM = 15
+SLIVER_WIDE = {('IRQ', 'SAU'),   # граница Ирака и Неджда — Укайрский протокол 1922 г.
+               ('SYR', 'JOR')}   # граница Сирии и Трансиордании — соглашение 1931 г.
+SLIVER_MIN_KM2 = 10       # меньше — шум оцифровки, его уже поглотила привязка выше
+SLIVER_MAX_KM2 = 20000    # крупнее — это уже не щель
+SLIVER_LOG = []
+_fb = shapely.boundary(faces)
+_ft = STRtree(faces)
+_a, _b = _ft.query(faces, predicate='intersects')
+_m = _a < _b
+_a, _b = _a[_m], _b[_m]
+_L = shapely.length(shapely.intersection(_fb[_a], _fb[_b]))
+face_adj = [dict() for _ in faces]
+for x, z, l in zip(_a, _b, _L):
+    if l > 1e-6:
+        face_adj[x][z] = l
+        face_adj[z][x] = l
+for y in HIST_YEARS:
+    o = face_own[y]
+    main_of = {}
+    for p, idx in by_prov.items():
+        share = {}
+        for i in idx:
+            share[o[i]] = share.get(o[i], 0) + face_area[i]
+        main_of[p] = max(share, key=share.get)
+    seen = np.zeros(len(faces), bool)
+    comps = []
+    for i0 in range(len(faces)):
+        if seen[i0] or o[i0] == main_of[face_prov[i0]] or tag_total[y][o[i0]] < SNAP_KEEP_TAG:
+            continue
+        comp, st = [], [i0]
+        seen[i0] = True
+        while st:
+            i = st.pop()
+            comp.append(i)
+            for j in face_adj[i]:
+                if not seen[j] and face_prov[j] == face_prov[i0] and o[j] == o[i0]:
+                    seen[j] = True
+                    st.append(j)
+        comps.append(comp)
+    for comp in comps:
+        t = o[comp[0]]
+        g = unary_union(list(faces[comp]))
+        a_km = g.area * KM_PER_UNIT ** 2
+        w_km = 2 * g.area / g.length * KM_PER_UNIT if g.length else 0
+        lim = SLIVER_WIDE_KM if (t, recs[face_prov[comp[0]]]['country']) in SLIVER_WIDE else SLIVER_KM
+        if not (SLIVER_MIN_KM2 <= a_km <= SLIVER_MAX_KM2 and w_km < lim):
+            continue
+        cs = set(comp)
+        nb = {}
+        for i in comp:
+            for j, l in face_adj[i].items():
+                if j not in cs and o[j] != t:
+                    nb[o[j]] = nb.get(o[j], 0) + l
+        if not nb:
+            continue
+        to = max(nb, key=nb.get)
+        for i in comp:
+            o[i] = to
+        c = g.representative_point()
+        lon, lat = unproj(np.array([c.x]), np.array([c.y]))
+        SLIVER_LOG.append((y, t, to, recs[face_prov[comp[0]]]['key'], a_km, w_km, float(lon[0]), float(lat[0])))
+    print(f'  {y}: тонких полосок между источниками отдано соседям: {sum(1 for r in SLIVER_LOG if r[0] == y)}')
+os.makedirs(OUT, exist_ok=True)
+with open(os.path.join(OUT, 'border_slivers.txt'), 'w', encoding='utf-8') as fh:
+    fh.write(f'Тонкие полоски между источниками: кусок современной провинции не у её главного владельца, средняя ширина '
+             f'< {SLIVER_KM} км (для {sorted(SLIVER_WIDE)} — < {SLIVER_WIDE_KM} км), площадь {SLIVER_MIN_KM2}–{SLIVER_MAX_KM2} км². Отданы соседу с самой длинной общей границей.\n')
+    fh.write('год\tбыло\tстало\tпровинция NE\tплощадь, км²\tср. ширина, км\tдолгота\tширота\n')
+    for y, t, to, k, a, w, lo, la in SLIVER_LOG:
+        fh.write(f'{y}\t{t}\t{to}\t{k}\t{a:.0f}\t{w:.1f}\t{lo:.2f}\t{la:.2f}\n')
 
 # ---------------------------------------------------------------- ячейки и граф соседства
 cell_of_face = [tuple(face_own[y][i] for y in HIST_YEARS) for i in range(len(faces))]
@@ -1363,7 +1474,9 @@ def export_game(game):
     years = [s['year'] for s in scenarios]
     caps = {c['capital'] for c in base if c.get('capital')}
     city = cities_mod.assign(final, cities_mod.load_places(SOURCES, proj), years,
-                             os.path.join(game, 'data', 'city_names_historical.json'), caps, OUT)
+                             os.path.join(game, 'data', 'city_names_historical.json'), caps, OUT,
+                             cities_mod.load_areas(os.path.join(game, 'data', 'historical_areas.json'), proj),
+                             cities_mod.load_regions(os.path.join(game, 'data', 'regions_1936.json')))
     pnames = province_names.build(final, years, game, mv, load_migrations(game), OUT, city)
     # население, развитость, инфраструктура (tools/province_stats.py): в сценарий, provinces{id: {...}}
     import province_stats as pstats
@@ -1387,7 +1500,10 @@ def export_game(game):
         fh.write('// Сгенерировано tools/build_provinces.py. Провинции: Natural Earth admin-1; исторические границы: '
                  'historical-basemaps (GPL-3.0) с правками.\n')
         fh.write('window.MAP_DATA = ' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';\n')
-    for fn in ['map_data.js', 'provinces.png']:
+    # рельеф по той же суше, что и провинции (tools/terrain.py): берега совпадают
+    import terrain
+    terrain.make(LAND, (VX, VY, VW, VH), proj, unproj, os.path.join(game, 'terrain.jpg'))
+    for fn in ['map_data.js', 'provinces.png', 'terrain.jpg']:
         print(f'  {game}/{fn}: {os.path.getsize(os.path.join(game, fn)) // 1024} КБ')
     return edges, rgb
 

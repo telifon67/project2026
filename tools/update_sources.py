@@ -3,7 +3,7 @@
   python tools/update_sources.py          # скачать заново и пересобрать файлы tools/sources/*.geojson.gz
 
 Скачивает в tools/data/ (кэш, не в git):
-  - Natural Earth 10m admin-1 (провинции) и populated places (населённые пункты);
+  - Natural Earth 10m admin-1 (провинции), populated places (населённые пункты) и lakes (озёра);
   - historical-basemaps world_1914 и world_1938.
 и пишет в tools/sources/ сжатые GeoJSON только с объектами в окне карты (CLIP_LL из build_provinces.py)
 и только с нужными полями. Геометрия объектов не обрезается и не округляется: генератор получает
@@ -23,11 +23,13 @@ CLIP_LL = box(-45, 25, 100, 85)   # то же окно, что CLIP_LL в build_
 
 NE_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/10m_cultural/'
 NE_EXT = ['shp', 'shx', 'dbf', 'prj', 'cpg']
+NE_PHYS_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/10m_physical/'
 NE_SETS = {
-    # имя набора NE: (файл в tools/sources, поля)
+    # имя набора NE: (файл в tools/sources, поля[, адрес папки])
     'ne_10m_admin_1_states_provinces': ('ne_admin1.geojson.gz', ['adm1_code', 'name', 'name_ru', 'name_en', 'adm0_a3', 'admin']),
     'ne_10m_populated_places': ('ne_populated_places.geojson.gz',
                                 ['NAME', 'NAME_RU', 'NAME_EN', 'ADM0_A3', 'ADM1NAME', 'FEATURECLA', 'POP_MAX']),
+    'ne_10m_lakes': ('ne_lakes.geojson.gz', ['name', 'name_ru', 'name_en', 'featurecla', 'scalerank'], NE_PHYS_URL),
 }
 HB_URL = 'https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/'
 HB_YEARS = [1914, 1938]
@@ -58,9 +60,9 @@ def clean(v):
 
 def main():
     os.makedirs(SOURCES, exist_ok=True)
-    for ne, (out, cols) in NE_SETS.items():
+    for ne, (out, cols, *url) in NE_SETS.items():
         for ext in NE_EXT:
-            fetch(NE_URL + f'{ne}.{ext}', os.path.join(DATA, f'{ne}.{ext}'))
+            fetch((url[0] if url else NE_URL) + f'{ne}.{ext}', os.path.join(DATA, f'{ne}.{ext}'))
         # тот же отбор, что делал генератор: объекты, чей охват пересекает окно
         gdf = gpd.read_file(os.path.join(DATA, f'{ne}.shp'), columns=cols, bbox=CLIP_LL.bounds)
         feats = [{'type': 'Feature', 'properties': {c: clean(getattr(r, c)) for c in cols}, 'geometry': mapping(r.geometry)}

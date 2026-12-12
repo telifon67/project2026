@@ -38,7 +38,7 @@ def generated(final, years, cities=None):
     out = {}
     for f in sorted(final, key=lambda f: f['id']):
         c = (cities or {}).get(f['id'])
-        e = {'name': c['name'] if c else f['name'], 'region': f.get('rname') or f['name']}
+        e = {'name': c['name'] if c else f['name'], 'region': (c or {}).get('region') or f.get('rname') or f['name']}
         e['names'] = dict(c['names']) if c else {str(y): f['name'] for y in years}
         if c:
             e.update(cx=c['cx'], cy=c['cy'], cities=c['cities'])

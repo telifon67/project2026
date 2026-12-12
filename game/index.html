@@ -61,7 +61,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
 canvas{display:block;width:100%;height:100%}
 #gl{position:absolute;inset:0}#cv{position:relative}
 #tip{position:absolute;pointer-events:none;background:#08120de8;color:#fff;padding:5px 10px;border-radius:6px;font-size:14px;white-space:nowrap;display:none;transform:translate(14px,14px);box-shadow:0 2px 8px #0008}
-#tip small{color:var(--mut)}
+#tip small{color:var(--mut);font-size:12.5px}#tip .tcity{font-size:16px}
 .layers{position:absolute;inset-inline-start:12px;top:12px;display:flex;gap:4px;flex-wrap:wrap;background:#08120dcc;padding:4px;border-radius:10px}
 .layers button{border:0;background:none;color:var(--mut);font:700 14px "PT Sans",sans-serif;padding:6px 10px;border-radius:7px;cursor:pointer;min-height:36px}
 .layers button.on{background:var(--panel2);color:var(--ink)}
@@ -234,7 +234,7 @@ const validScen = s => !!s && Array.isArray(s.countries) && !!s.owners && typeof
 // Её копия лежит в map_data.js (MAP_DATA.countries), чтобы игра работала и без сервера; через сервер JSON
 // читается заново при запуске. Сценарий хранит страны как ссылки {tag} и, если нужно, свои name/short/color/flag
 // поверх базы. Страны, созданные игроком, хранятся только в сценарии: {tag, name, short, color, flag, custom: true}.
-const BASE = new Map(), CFIELDS = ['name', 'short', 'color', 'flag'];
+const BASE = new Map(), CFIELDS = ['name', 'short', 'color', 'flag', 'capital'];
 // Зависимые государства: у страны сценария может быть overlord (tag сюзерена) и subjectType (id из
 // game/data/subject_types.json, копия — MAP_DATA.subjectTypes). Зависимость бывает многоуровневой.
 const SUBJ = new Map();
@@ -251,12 +251,47 @@ function mergeNames(gen, ov) {   // то же слияние, что tools/provi
   for (const k in gen) { const g = gen[k], o = (ov && ov[k]) || {};
     const names = {}; for (const y in g.names || {}) names[y] = o.name !== undefined ? o.name : g.names[y];
     Object.assign(names, o.names || {});
-    out[k] = {name: o.name !== undefined ? o.name : g.name, region: o.region !== undefined ? o.region : g.region, names}; }
+    out[k] = {...g, ...o, name: o.name !== undefined ? o.name : g.name, region: o.region !== undefined ? o.region : g.region, names}; }
   return out;
 }
+// Города: у провинции главный город (название = название провинции, точка cx, cy) и до 3 крупных городов
+// (cities: name, pop, x, y, names по годам). CITY[id] — для подписей, подсказки и поиска столиц.
+const CITY = {}, cityIdx = new Map();   // cityIdx: название (любое, в нижнем регистре) → [{pid, i}]
+const yName = (o, y) => (o.names && o.names[y]) || o.name;
 function applyProvNames() {   // название провинции — по году сценария (scen.year), иначе общее
   const y = String((scen && scen.year) || ''), key = y + '|' + pnVer; if (!PNAMES || pnFor === key) return; pnFor = key;
-  for (const p of D.provinces) { const n = PNAMES[p.key]; if (n) p.name = (n.names && n.names[y]) || n.name || p.name; }
+  cityIdx.clear();
+  const add = (n, v) => { if (!n) return; const k = String(n).toLowerCase(); if (!cityIdx.has(k)) cityIdx.set(k, []); cityIdx.get(k).push(v); };
+  for (const p of D.provinces) {
+    const n = PNAMES[p.key]; if (!n) continue;
+    p.name = yName(n, y) || p.name;
+    const cs = n.cities || [];
+    CITY[p.id] = {name: p.name, region: n.region || '', x: n.cx !== undefined ? n.cx : p.lx, y: n.cy !== undefined ? n.cy : p.ly,
+      pop: cs.length && cs[0].name === n.name ? cs[0].pop : 0, has: cs.length > 0, cities: cs.map(c => ({name: yName(c, y), pop: c.pop, x: c.x, y: c.y}))};
+    for (const v of [n.name, ...Object.values(n.names || {})]) add(v, {pid: p.id, i: -1});
+    cs.forEach((c, i) => { for (const v of [c.name, ...Object.values(c.names || {})]) add(v, {pid: p.id, i}); });
+  }
+  capCache = null;
+}
+// Столица: поле capital страны (база countries.json или сценарий) — название города. Если провинция столицы
+// не принадлежит стране (или города нет на карте), столица — крупнейший город страны.
+let capCache = null;
+function capitalOf(cid) {
+  const key = ownersVer + '|' + cVer + '|' + pnFor;
+  if (!capCache || capCache.key !== key) capCache = {key, m: new Map()};
+  if (capCache.m.has(cid)) return capCache.m.get(cid);
+  const c = country(cid); let r = null;
+  if (c) {
+    const hits = (c.capital && cityIdx.get(String(c.capital).toLowerCase())) || [];
+    const h = hits.find(h => scen.owners[h.pid] === cid);
+    if (h) { const ct = CITY[h.pid], cc = h.i >= 0 ? ct.cities[h.i] : ct; r = {pid: h.pid, name: cc.name, x: cc.x, y: cc.y, moved: false}; }
+    else {
+      let best = null; for (const pid of provsOf(cid)) { const ct = CITY[pid] || {pop: 0}; const sc = [ct.has ? 1 : 0, ct.pop, P[pid].area];
+        if (!best || sc[0] > best.sc[0] || (sc[0] === best.sc[0] && (sc[1] > best.sc[1] || (sc[1] === best.sc[1] && sc[2] > best.sc[2])))) best = {pid, sc}; }
+      if (best) { const ct = CITY[best.pid] || {name: P[best.pid].name, x: P[best.pid].lx, y: P[best.pid].ly}; r = {pid: best.pid, name: ct.name, x: ct.x, y: ct.y, moved: !!c.capital}; }
+    }
+  }
+  capCache.m.set(cid, r); return r;
 }
 let cVer = 0;
 function setBase(list) { BASE.clear(); for (const c of list || []) if (c && typeof c.tag === 'string') BASE.set(c.tag, c); cVer++; }
@@ -271,6 +306,7 @@ function normEntry(c) {
   const b = BASE.get(tag), e = {tag};
   if (typeof c.name === 'string' && c.name.trim()) e.name = c.name.trim();
   if (typeof c.short === 'string' && c.short.trim()) e.short = c.short.trim();
+  if (typeof c.capital === 'string' && c.capital.trim()) e.capital = c.capital.trim();
   if (okColor(c.color)) e.color = c.color;
   if (okFlag(c.flag)) e.flag = c.flag;
   if (b) { for (const k of CFIELDS) if (e[k] !== undefined && sameJ(e[k], b[k])) delete e[k]; }
@@ -293,7 +329,7 @@ function normCountries(s) {
 function resolveC(e) {
   const b = BASE.get(e.tag) || {}, name = e.name || b.name || e.tag, color = e.color || b.color || '#888888';
   return {id: e.tag, tag: e.tag, name, short: e.short || b.short || name, color,
-    flag: e.flag || b.flag || {type: 'plain', colors: [color]}, custom: !BASE.has(e.tag),
+    flag: e.flag || b.flag || {type: 'plain', colors: [color]}, custom: !BASE.has(e.tag), capital: e.capital || b.capital || null,
     overlord: e.overlord || null, subjectType: e.overlord ? e.subjectType || SUBJ_DEFAULT : null};
 }
 let cCache = null;
@@ -831,6 +867,44 @@ function drawBoxAndLabels(k, withLabels = true) {
     ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
   }
   if (layer === 'pol' && withLabels) drawLabels(k);
+  if (layer !== 'id' && layer !== 'nb') drawCities(k);
+}
+// Столицы — звёздочка в точке города на любом зуме. Когда подписи стран скрыты (zoom ≥ LABEL_HIDE_ZOOM) —
+// точки главных городов провинций с названиями: без наложений, первыми — столицы, дальше по населению.
+const CITY_FONT = '400 11.5px "PT Sans", sans-serif', CAP_FONT = '700 13px "PT Sans", sans-serif';
+function star(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(10,14,12,.9)'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.fill();
+}
+function drawCities(k) {
+  const sx = x => W / 2 + (x - cam.x) * k, sy = y => H / 2 + (y - cam.y) * k, on = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
+  const caps = new Map();
+  for (const c of countries()) { const cap = capitalOf(c.id); if (cap) caps.set(cap.pid, cap); }
+  const cityMode = zoomNow() >= LABEL_HIDE_ZOOM;
+  if (!cityMode) { for (const cap of caps.values()) { const x = sx(cap.x), y = sy(cap.y); if (on(x, y, 10)) star(x, y, 5.5); } return; }
+  const items = [];
+  for (const cap of caps.values()) items.push({x: sx(cap.x), y: sy(cap.y), name: cap.name, cap: true, pop: Infinity});
+  for (const p of D.provinces) { const ct = CITY[p.id]; if (!ct || !ct.has || (caps.has(p.id) && caps.get(p.id).name === ct.name)) continue;
+    items.push({x: sx(ct.x), y: sy(ct.y), name: ct.name, cap: false, pop: ct.pop}); }
+  const vis = items.filter(it => on(it.x, it.y, 60)).sort((a, b) => b.pop - a.pop);
+  const placed = [], hit = r => placed.some(q => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0);
+  for (const r of uiRects()) placed.push({x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1});
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const it of vis) {
+    ctx.font = it.cap ? CAP_FONT : CITY_FONT;
+    const w = ctx.measureText(it.name).width, h = it.cap ? 15 : 13, d = it.cap ? 7 : 3.5;
+    // подпись справа от точки, иначе слева
+    let r = {x0: it.x - d, y0: it.y - h / 2, x1: it.x + d + 3 + w, y1: it.y + h / 2}, left = false;
+    if (hit(r)) { r = {x0: it.x - d - 3 - w, y0: it.y - h / 2, x1: it.x + d, y1: it.y + h / 2}; left = true; }
+    if (hit(r) || r.y0 < 0 || r.y1 > H) { if (it.cap) star(it.x, it.y, 6.5); continue; }
+    placed.push(r);
+    if (it.cap) star(it.x, it.y, 6.5);
+    else { ctx.beginPath(); ctx.arc(it.x, it.y, 2.6, 0, 7); ctx.fillStyle = '#141a16'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,250,235,.85)'; ctx.stroke(); }
+    const tx = left ? it.x - d - 3 - w : it.x + d + 3;
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,250,235,.8)'; ctx.strokeText(it.name, tx, it.y);
+    ctx.fillStyle = it.cap ? '#0e0c0a' : 'rgba(14,12,10,.9)'; ctx.fillText(it.name, tx, it.y);
+  }
 }
 // ---------- подписи государств в стиле «лежат на карте» ----------
 // Для каждой части государства (крупнейшая связная часть; другие части — если их площадь больше 25% крупнейшей)
@@ -1151,7 +1225,8 @@ function hover(sx, sy) {
   if (id !== hov) { hov = id; draw(); }
   if (!id) { tip.style.display = 'none'; return; }
   const c = ownerOf(id);
-  tip.innerHTML = `${esc(P[id].name)}<br><small>${c ? esc(c.name) : 'Ничья земля'}</small>`;
+  const reg = CITY[id] && CITY[id].region;
+  tip.innerHTML = `<b class="tcity">${esc(P[id].name)}</b><br><small>${reg && reg !== P[id].name ? esc(reg) + ' · ' : ''}${c ? esc(c.name) : 'Ничья земля'}</small>`;
   tip.style.display = 'block'; tip.style.left = sx + 'px'; tip.style.top = sy + 'px';
 }
 
@@ -1326,8 +1401,29 @@ function choosePick(tag) {
   brushC = tag; if (forProv || !tool) tool = 'add';
   picker = null; save(); refresh();
 }
+// выбор столицы: провинции страны, у каждой — главный город и регион
+function capListHTML(q) {
+  q = (q || '').trim().toLowerCase();
+  const cur = form && form.id && capitalOf(form.id);
+  const items = (form && form.id ? provsOf(form.id) : []).map(pid => ({pid, c: CITY[pid] || {name: P[pid].name, region: '', pop: 0}}))
+    .filter(({pid, c}) => !q || [c.name, c.region, P[pid].name].some(t => String(t || '').toLowerCase().includes(q)))
+    .sort((a, b) => b.c.pop - a.c.pop || a.c.name.localeCompare(b.c.name, 'ru'));
+  return items.length ? items.map(({pid, c}) => `<button class="item" data-capp="${pid}"><span class="fl plus" aria-hidden="true">${cur && cur.pid === pid ? '★' : ''}</span><span>${esc(c.name)}<br><small class="hint">${esc(c.region || '')}</small></span><span>${c.pop ? Math.round(c.pop / 1000).toLocaleString('ru-RU') + ' тыс.' : ''}</span></button>`).join('')
+    : '<p class="hint">Ничего не найдено.</p>';
+}
+function chooseCap(pid) {
+  if (!form || !form.id || !P[pid]) return;
+  const name = (CITY[pid] && PNAMES && PNAMES[P[pid].key] && PNAMES[P[pid].key].name) || P[pid].name;   // современное название — его находит и генератор
+  snap(); setEntry(form.id, {capital: name}); form.capital = name; save(); picker = null; refresh();
+}
 function bindPicker() {
   const q = $('pickQ'); if (!q || !picker) return;
+  if (picker.for === 'cap') {
+    q.oninput = () => { picker.q = q.value; $('pickList').innerHTML = capListHTML(q.value); };
+    q.onkeydown = e => { if (e.key === 'Enter') { const f = $('pickList').querySelector('[data-capp]'); if (f) chooseCap(+f.dataset.capp); }
+      if (e.key === 'Escape') { e.stopPropagation(); picker = null; refresh(); } };
+    return;
+  }
   q.oninput = () => { picker.q = q.value; $('pickList').innerHTML = pickListHTML(q.value); };
   q.onkeydown = e => { if (e.key === 'Enter') { const f = $('pickList').querySelector('[data-pick]'); if (f) choosePick(f.dataset.pick); }
     if (e.key === 'Escape') { e.stopPropagation(); picker = null; refresh(); } };
@@ -1392,9 +1488,9 @@ function refresh() {
   // боковая панель редактора: содержимое и анимации (выезд, перекрёстное затухание, всплывающие окна)
   if (mode === 'edit') {
     side.innerHTML = panelView === 'migr' ? migrPanel() : multi.size && !form ? multiPanel() : editPanel();
-    const view = form ? (picker && picker.for === 'lord' ? 'lord' : 'form:' + form.id) : picker && picker.for === 'prov' ? 'pick' : panelView ? 'pv:' + panelView
+    const view = form ? (picker && (picker.for === 'lord' || picker.for === 'cap') ? picker.for : 'form:' + form.id) : picker && picker.for === 'prov' ? 'pick' : panelView ? 'pv:' + panelView
       : multi.size ? 'multi' : sel ? 'c:' + (scen.owners[sel] || 'p' + sel) : 'scen';
-    if (view !== lastSideView) replay(side, /^(form|lord|pick)/.test(view) ? 'pop' : 'xf');
+    if (view !== lastSideView) replay(side, /^(form|lord|cap|pick)/.test(view) ? 'pop' : 'xf');
     lastSideView = view;
   } else lastSideView = null;
   setGameLayout(mode === 'game');
@@ -1475,6 +1571,7 @@ function countryInfo(c, list) {
   const empA = own + emp.reduce((a, x) => a + areaOf(x.id), 0);
   return `<div class="cp-head">${flagImg(c, 'huge')}<h2>${esc(c.name)}</h2></div>
     ${lord ? `<button class="lordline" data-cty="${esc(lord.id)}">${esc(subjName(c.subjectType))}: ${flagImg(lord)}<b>${esc(lord.name)}</b></button>` : ''}
+    ${(cap => cap ? `<button class="lordline" data-act="capGo" data-cap="${esc(c.id)}" title="Показать столицу на карте">Столица: <b>${esc(cap.name)}</b></button>` : '')(capitalOf(c.id))}
     <dl class="facts"><dt>Провинций</dt><dd>${provsOf(c.id).length.toLocaleString('ru-RU')}</dd>
       <dt>Площадь страны</dt><dd>${kmArea(own)}</dd>
       ${emp.length ? `<dt>Площадь империи</dt><dd>${kmArea(empA)}</dd>` : ''}</dl>
@@ -1542,6 +1639,10 @@ function migrPanel() {
 
 function formPanel() {
   const f = form, fl = f.flag, isImg = fl.type === 'img';
+  if (picker && picker.for === 'cap') return `<button class="back" data-act="pickBack">← ${esc(f.name || 'Новое государство')}</button><h2>Столица</h2>
+    <p class="hint">Провинции государства «${esc(f.name)}». Поиск по названию города или региона.</p>
+    <label for="pickQ">Поиск</label><input type="text" id="pickQ" value="${esc(picker.q)}" placeholder="Например, Берлин" autocomplete="off">
+    <div class="list" id="pickList" role="listbox">${capListHTML(picker.q)}</div>`;
   if (picker && picker.for === 'lord') return `<button class="back" data-act="pickBack">← ${esc(f.name || 'Новое государство')}</button><h2>Сюзерен</h2>
     <p class="hint">Государство, от которого зависит «${esc(f.name || 'новое государство')}». Его собственные зависимые в списке не показаны.</p>${pickerHTML()}`;
   const lord = f.overlord && (country(f.overlord) || resolveC({tag: f.overlord}));
@@ -1556,6 +1657,7 @@ function formPanel() {
       : `<label>Цвета флага</label><div class="cols">${fl.colors.map((c, i) => `<input type="color" data-fc="${i}" value="${esc(c)}" aria-label="Цвет ${i + 1}">`).join('')}
          ${['h', 'v'].includes(fl.type) ? `<button class="btn sm" data-act="fcAdd" ${fl.colors.length >= 6 ? 'disabled' : ''}>+</button><button class="btn sm" data-act="fcDel" ${fl.colors.length <= 1 ? 'disabled' : ''}>−</button>` : ''}</div>`}
     <div class="flagprev">${flagImg({flag: fl}, true)}<span class="hint" style="margin:0">Так флаг будет выглядеть в игре</span></div>
+    ${f.id ? `<label>Столица</label>${(cap => `<button class="item field" data-act="pickCap"><span class="fl plus" aria-hidden="true">★</span><span>${cap ? esc(cap.name) + (cap.moved ? '<br><small class="hint">прежняя столица не принадлежит стране — выбран крупнейший город</small>' : '') : 'Нет провинций'}</span><span>Изменить</span></button>`)(capitalOf(f.id))}` : ''}
     <label>Сюзерен</label>
     <button class="item field" data-act="pickLord">${lord ? `${flagImg(lord)}<span>${esc(lord.name)}</span><span>Изменить</span>` : '<span class="fl plus" aria-hidden="true">—</span><span>Нет, независимое государство</span><span>Выбрать</span>'}</button>
     <label for="fSubj">Тип зависимости</label><select id="fSubj" ${lord ? '' : 'disabled'}>${lord ? '' : '<option>—</option>'}${lord ? [...SUBJ].map(([k, n]) => `<option value="${esc(k)}" ${f.subjectType === k ? 'selected' : ''}>${esc(n)}</option>`).join('') : ''}</select>
@@ -1571,7 +1673,7 @@ const pyJSON = v => Array.isArray(v) ? '[' + v.map(pyJSON).join(', ') + ']'
 // готовая запись для game/data/countries.json; своя картинка флага — отдельным файлом game/data/flags/<tag>.png
 function baseFragment(c) {
   const img = c.flag && c.flag.type === 'img' && String(c.flag.src || '').startsWith('data:image/');
-  const rec = {tag: c.tag, name: c.name, short: c.short || c.name, color: c.color, flag: img ? {type: 'img', src: `data/flags/${c.tag}.png`} : c.flag};
+  const rec = {tag: c.tag, name: c.name, short: c.short || c.name, ...(capitalOf(c.id) ? {capital: c.capital || capitalOf(c.id).name} : {}), color: c.color, flag: img ? {type: 'img', src: `data/flags/${c.tag}.png`} : c.flag};
   return `<label for="baseOut">Запись для game/data/countries.json</label><textarea id="baseOut" readonly>${esc(pyJSON(rec) + ',')}</textarea>
     <button class="btn" data-act="copyBase">Скопировать запись</button>
     ${img ? `<a class="btn" download="${esc(c.tag)}.png" href="${esc(c.flag.src)}">Скачать флаг ${esc(c.tag)}.png</a>` : ''}
@@ -1637,6 +1739,7 @@ function onPanelClick(e) {
   else if (d.play) chooseCountry(d.play);
   else if (d.paint) { brushC = d.paint; tool = 'add'; form = null; refresh(); }
   else if (d.pick) choosePick(d.pick);
+  else if (d.capp) chooseCap(+d.capp);
   else if (d.editc) { form = clone(country(d.editc)); refresh(); }
   else if (d.act) act(d.act, b);
 }
@@ -1655,6 +1758,8 @@ function act(a, b) {
   else if (a === 'freeSel') { snap(); for (const i of multi) delete scen.owners[i]; multi.clear(); save(); refresh(); }
   else if (a === 'migr') { if (mode === 'game') setMode('edit'); panelView = 'migr'; sel = null; refresh(); }
   else if (a === 'closeC') { selC = null; refresh(); }
+  else if (a === 'capGo') { const cap = capitalOf(b.dataset.cap); if (cap) { const {t, b: bb} = safeArea(); cam.x = cap.x; cam.y = cap.y - ((t + bb) / 2 - H / 2) / cam.k; clamp(); draw(); } }
+  else if (a === 'pickCap') { picker = {for: 'cap', q: ''}; refresh(); const q = $('pickQ'); if (q) q.focus(); }
   else if (a === 'pickLord') { picker = {for: 'lord', q: ''}; refresh(); const q = $('pickQ'); if (q) q.focus(); }
   else if (a === 'indep') { form.overlord = null; form.subjectType = null; if (form.id) setLord(form.id, null); refresh(); }
   else if (a === 'migrOk') { migReport = null; panelView = null; refresh(); }

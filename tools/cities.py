@@ -4,14 +4,17 @@
   - Город относится к провинции, внутри которой лежит (прибрежный, чуть вне контура, — к ближайшей не дальше NEAR).
   - Главный город — крупнейший по населению (POP_MAX) из городов не меньше BIG жителей, при равенстве —
     административный центр; если таких нет — ближайший к центру провинции малый город; если городов нет
-    совсем — название провинции остаётся по региону (со стороной света), такие провинции — в tools/out/no_city.txt.
+    совсем — по исторической области (game/data/historical_areas.json: ближайшая точка не дальше AREA_NEAR),
+    а если и её нет — по региону; такие провинции — в tools/out/no_city.txt.
+  - Поле region — административная единица 1936 г. (game/data/regions_1936.json: по главному городу или коду
+    admin-1 Natural Earth), где известна; иначе — регион Natural Earth. Таблицу генератор только читает.
   - Названия — NAME_RU (Natural Earth), поправки — RU_FIX ниже.
   - Исторические названия 1936/1939 — game/data/city_names_historical.json (правится руками, генератор только читает):
     [{"city": NAME_EN, "ru": современное, "names": {"1936": ..., "1939": ...}} или "byOwner": {tag: название}]
     byOwner — название, если провинция в этот год принадлежит стране tag (Позен у Германии, Познань у Польши).
   - Столицы — поле capital в game/data/countries.json (название города, современное или историческое).
 """
-import gzip, json, math, os, sys
+import gzip, json, math, os, re, sys
 from shapely.geometry import Point
 from shapely.ops import nearest_points
 from shapely.strtree import STRtree
@@ -20,6 +23,7 @@ BIG = 20000          # «город»: население не меньше эт
 NEAR = 2.0           # ед. карты: город чуть вне контура провинции (берег) относится к ближайшей
 CAP_NEAR = 30.0      # столица за краем карты (Тегеран, Каир) — к ближайшей провинции, точка — на её краю
 TOP = 3              # сколько крупных городов хранить у провинции
+AREA_NEAR = 40.0     # ед. карты (≈250 км): историческая область для провинции без городов — не дальше этого
 ADMIN_RANK = {'Admin-0 capital': 0, 'Admin-0 capital alt': 1, 'Admin-0 region capital': 2,
               'Admin-1 capital': 3, 'Admin-1 region capital': 4}
 # названия Natural Earth, которые в игре пишем иначе (современные переименования без исторического смысла)
@@ -62,8 +66,29 @@ def year_names(city, owners, rule):
     return out or None
 
 
-def assign(final, places, years, rules_path, capitals, out_dir):
-    """Возвращает {id провинции: {'name', 'names', 'cx', 'cy', 'cities', 'inside'}}; пишет no_city.txt и historical_names.txt."""
+def load_areas(path, proj):
+    if not os.path.exists(path):
+        return []
+    return [{'name': a['name'], 'xy': proj(a['lon'], a['lat'])} for a in json.load(open(path, encoding='utf-8'))['areas']]
+
+
+def load_regions(path):
+    d = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else {}
+    return d.get('byCity') or {}, d.get('byAdmin1') or {}
+
+
+def base_key(k):
+    for ch in '#@~':
+        k = k.split(ch)[0]
+    return k
+
+
+def assign(final, places, years, rules_path, capitals, out_dir, areas=None, regions=None):
+    """Возвращает {id провинции: {'name', 'names', 'cx', 'cy', 'cities', 'inside', 'region'?}};
+    пишет no_city.txt и historical_names.txt. areas — исторические области (load_areas), regions — load_regions."""
+    areas = areas or []
+    by_city, by_adm = regions or ({}, {})
+    used_areas = set()
     geoms = [f['geom'] for f in final]
     tree = STRtree(geoms)
     inside = {f['id']: [] for f in final}
@@ -114,10 +139,23 @@ def assign(final, places, years, rules_path, capitals, out_dir):
             names = {str(y): (cities[0].get('names') or {}).get(str(y), name) for y in years}
         else:
             name, cx, cy = f['name'], f['lx'], f['ly']
+            # без городов: часть, названная по региону со стороной света или номером («Коми — юг 2»), —
+            # по исторической области: ближайшая свободная точка, затем ближайшая занятая
+            cand = [] if not re.search(r' — | \d+$', name) else sorted((math.hypot(a['xy'][0] - f['lx'], a['xy'][1] - f['ly']), k) for k, a in enumerate(areas))
+            cand = [(d, k) for d, k in cand if d <= AREA_NEAR]
+            free = [(d, k) for d, k in cand if k not in used_areas]
+            if free or cand:
+                k = (free or cand)[0][1]
+                used_areas.add(k)
+                name = areas[k]['name']
             names = {str(y): name for y in years}
             no_city.append(f)
+        region = by_city.get(main['en']) if main else None
+        region = region or by_adm.get(base_key(f['key']))
         res[f['id']] = {'name': name, 'names': names, 'cx': round(cx, 1), 'cy': round(cy, 1), 'cities': cities,
                         'inside': inside[f['id']]}   # все города провинции — для распределения населения (province_stats.py)
+        if region:
+            res[f['id']]['region'] = region
     # уникальность: одинаковые названия главных городов — с уточнением региона, затем номером
     groups = {}
     for f in final:
@@ -126,7 +164,7 @@ def assign(final, places, years, rules_path, capitals, out_dir):
         if len(fs) < 2:
             continue
         for k, f in enumerate(sorted(fs, key=lambda f: f['id'])):
-            reg = f.get('rname') or ''
+            reg = res[f['id']].get('region') or f.get('rname') or ''
             q = f'{n} ({reg})' if reg and reg != n and len({g.get("rname") for g in fs}) == len(fs) else f'{n} {k + 1}'
             r = res[f['id']]
             r['names'] = {y: (q if v == n else v) for y, v in r['names'].items()}
@@ -135,7 +173,7 @@ def assign(final, places, years, rules_path, capitals, out_dir):
                 r['cities'][0]['name'] = q
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, 'no_city.txt'), 'w', encoding='utf-8') as fh:
-        fh.write(f'# Провинции без городов Natural Earth (название — по региону): {len(no_city)}\n')
+        fh.write(f'# Провинции без городов Natural Earth (название — по исторической области или региону): {len(no_city)}\n')
         for f in sorted(no_city, key=lambda f: f['id']):
             fh.write(f"{f['id']}\t{f['key']}\t{res[f['id']]['name']}\t1936: {f['owner_1936']}\t1939: {f['owner_1939']}\n")
     with open(os.path.join(out_dir, 'historical_names.txt'), 'w', encoding='utf-8') as fh:

@@ -19,7 +19,16 @@ h1{font:400 24px/1.05 "Russo One",sans-serif;margin:0}
 .tabs button{border:0;background:none;color:var(--mut);font:700 15px "PT Sans",sans-serif;padding:8px 14px;border-radius:8px;cursor:pointer;min-height:40px}
 .tabs button.on{background:var(--panel2);color:var(--ink)}
 #me{margin-inline-start:auto;display:flex;align-items:center;gap:8px;font-size:15px}
-#me b{color:var(--gold)}
+#me b{color:var(--ink)}#me .fl{width:24px;height:16px}
+/* переход при выборе страны (как в Age of History 2): интерфейс гаснет, экран — в чёрный, флаг и название, обратно */
+#fade{position:fixed;inset:0;z-index:50;background:#000;opacity:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .4s ease}
+#fade.on{opacity:1;pointer-events:auto}#fade.out{transition-duration:.5s}
+#fade .fl{width:180px;height:120px;border-radius:4px;box-shadow:0 0 0 1px #fff3}
+#fade b{font:400 34px/1.15 "Russo One",sans-serif;color:#fff;text-align:center;padding:0 20px}
+#fade > *{opacity:0;transition:opacity .2s ease}#fade.title > *{opacity:1}
+header,#cpanel,.layers,.zoom,.tools,#zoomInfo,#banner,#cv{transition:opacity .3s ease}
+body.uiHide header,body.uiHide #cpanel,body.uiHide .layers,body.uiHide .zoom,body.uiHide .tools,body.uiHide #zoomInfo,body.uiHide #banner,body.uiHide #cv,body.uiHide #tip{opacity:0}
+@media (prefers-reduced-motion:reduce){#fade,#fade > *,header,#cpanel,.layers,.zoom,.tools,#zoomInfo,#banner,#cv{transition:none}}
 .fl{width:30px;height:20px;border-radius:2px;box-shadow:0 0 0 1px #0008;flex:none;display:inline-block;background:#555;object-fit:cover}
 .fl.big{width:60px;height:40px}.fl.huge{width:96px;height:64px;border-radius:3px}
 body.game main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}body.game aside{display:none}
@@ -131,6 +140,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
   </div>
   <aside id="side"><p class="hint">Загрузка карты…</p></aside>
 </main>
+<div id="fade" aria-live="polite"></div>
 <script src="map_data.js"></script>
 <script src="map_migrations.js"></script>
 <script src="migrate.js"></script>
@@ -497,8 +507,6 @@ function render2D() {
   }
   const ring = (pid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(P[pid].path); };
   const outline = (cid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(borderOf(cid)); };
-  if (mode === 'game' && me && layer !== 'id') outline(me, '#ffc93c', 2.4);
-  if (mode === 'game' && selC && layer !== 'id' && country(selC)) { for (const x of empireOf(selC)) outline(x.id, 'rgba(255,255,255,.85)', 1.3); outline(selC, '#fff', 2.6); }
   if (mode === 'edit' && tool && country(brushC)) { ctx.setLineDash([4 / k, 3 / k]); outline(brushC, '#fff', 1.8); ctx.setLineDash([]); }
   if (multi.size) { ctx.setLineDash([3 / k, 2 / k]); for (const id of multi) if (P[id]) ring(id, '#fff', 1.6); ctx.setLineDash([]); }
   if (panelView === 'migr' && migReport) { ctx.setLineDash([3 / k, 2 / k]); for (const a of migReport.amb) ring(a.id, '#ffc93c', 2); ctx.setLineDash([]); }
@@ -742,11 +750,6 @@ function renderGL() {
     lines(2, bw, [8 / 255, 10 / 255, 8 / 255, .9]);
   } else { use(G.pLine); gl.bindVertexArray(G.vaoLine); }
   // 4) обводки поверх
-  if (mode === 'game' && me && layer !== 'id' && G.cIndex.get(me)) lines(3, 2.4, hex4('#ffc93c', 1), {owner: G.cIndex.get(me)});
-  if (mode === 'game' && selC && layer !== 'id' && G.cIndex.get(selC)) {   // выбранная страна и (тоньше) её зависимые
-    for (const x of empireOf(selC)) if (G.cIndex.get(x.id)) lines(3, 1.3, [1, 1, 1, .85], {owner: G.cIndex.get(x.id)});
-    lines(3, 2.6, [1, 1, 1, 1], {owner: G.cIndex.get(selC)});
-  }
   if (mode === 'edit' && tool && G.cIndex.get(brushC)) lines(3, 1.8, [1, 1, 1, 1], {owner: G.cIndex.get(brushC), dash: [4, 3]});
   if (multi.size) lines(4, 1.6, [1, 1, 1, 1], {mask: FL_MULTI, dash: [3, 2]});
   if (panelView === 'migr' && migReport) lines(4, 2, hex4('#ffc93c', 1), {mask: FL_AMB, dash: [3, 2]});
@@ -1318,7 +1321,7 @@ function countryList(attr) {
 function refresh() {
   if (me && !country(me)) me = null;
   $('title').textContent = scen.name || 'Без названия'; $('date').textContent = scen.date || '';
-  $('me').innerHTML = me ? `Вы играете за ${flagImg(country(me))}<b>${esc(country(me).name)}</b>` : (mode === 'game' ? 'Страна не выбрана' : '');
+  $('me').innerHTML = me ? `${flagImg(country(me))}<b>${esc(country(me).short)}</b>` : (mode === 'game' ? 'Страна не выбрана' : '');
   if (brushC && !country(brushC)) brushC = null;
   wrap.classList.toggle('brush', mode === 'edit' && tool === 'brush'); wrap.classList.toggle('eraser', mode === 'edit' && tool === 'eraser');
   wrap.classList.toggle('fill', mode === 'edit' && tool === 'fill');
@@ -1343,6 +1346,37 @@ function refresh() {
   bindPanel(); bindPicker(); draw();
 }
 
+// ---------- выбор страны: переход в стиле Age of History 2 ----------
+// интерфейс гаснет и экран уходит в чёрный (0,4 с) → пауза с флагом и названием (0,3 с), камера тем временем
+// встаёт на страну → чёрный уходит (0,5 с) и интерфейс возвращается. Пока идёт переход, клики и клавиши не работают.
+let busy = false;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+['pointerdown', 'pointerup', 'pointermove', 'click', 'dblclick', 'contextmenu', 'wheel', 'keydown', 'keyup', 'touchstart', 'touchmove'].forEach(t =>
+  addEventListener(t, e => { if (busy) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } }, {capture: true, passive: false}));
+function centerOn(cid) {   // камера на страну: рамка по центрам её провинций с запасом, в свободной области экрана
+  const ps = provsOf(cid); if (!ps.length) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const id of ps) { const p = P[id], r = Math.sqrt(p.area) / 2; x0 = Math.min(x0, p.lx - r); y0 = Math.min(y0, p.ly - r); x1 = Math.max(x1, p.lx + r); y1 = Math.max(y1, p.ly + r); }
+  const {t, b} = safeArea(), w = Math.max(x1 - x0, 20), h = Math.max(y1 - y0, 20);
+  cam.k = Math.min(Math.max(Math.min(W / (w * 1.8), (b - t) / (h * 1.8)), k0), k0 * 6);
+  cam.x = (x0 + x1) / 2; cam.y = (y0 + y1) / 2 - ((t + b) / 2 - H / 2) / cam.k; clamp();
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function chooseCountry(cid) {
+  const c = country(cid); if (!c || busy) return;
+  const apply = () => { me = cid; try { localStorage.setItem(KEYME, me); } catch (e) {} selC = null; tip.style.display = 'none'; centerOn(cid); refresh(); };
+  if (reducedMotion.matches) { apply(); return; }
+  busy = true;
+  const fd = $('fade'); fd.innerHTML = `${flagImg(c)}<b>${esc(c.name)}</b>`; fd.classList.remove('out', 'title');
+  document.body.classList.add('uiHide'); fd.classList.add('on');
+  await wait(400);
+  apply(); fd.classList.add('title');
+  await wait(300);
+  fd.classList.add('out'); fd.classList.remove('on', 'title'); document.body.classList.remove('uiHide');
+  await wait(500);
+  fd.classList.remove('out'); busy = false;
+}
+
 // панель страны в режиме игры (слева над картой, как в HOI4)
 function countryPanel() {
   const c = country(selC); if (!c) return '';
@@ -1357,7 +1391,7 @@ function countryPanel() {
     ${emp.length ? `<h3>Зависимые государства · ${emp.length}</h3><div class="list">${emp.map(x => { const via = x.overlord !== c.id && country(x.overlord);
       return `<button class="item" data-cty="${esc(x.id)}">${flagImg(x)}<span>${esc(x.name)}<br><small class="hint">${esc(subjName(x.subjectType))}${via ? ' · сюзерен: ' + esc(via.name) : ''}</small></span><span></span></button>`; }).join('')}</div>` : ''}
     <dl class="facts"><dt>Экономика</dt><dd>—</dd></dl>
-    <button class="btn main ${me === c.id ? 'gold' : ''}" data-play="${esc(c.id)}">${me === c.id ? 'Вы играете за эту страну' : 'Играть за эту страну'}</button>`;
+    ${me === c.id ? '' : `<button class="btn main" data-play="${esc(c.id)}">Выбрать</button>`}`;
 }
 
 function editPanel() {
@@ -1502,7 +1536,7 @@ function onPanelClick(e) {
   const d = b.dataset;
   if (d.sel) { sel = +d.sel; refresh(); }
   else if (d.cty) { if (mode === 'game') selC = d.cty; else sel = provsOf(d.cty)[0] || null; refresh(); }
-  else if (d.play) { me = d.play; try { localStorage.setItem(KEYME, me); } catch (e) {} refresh(); }
+  else if (d.play) chooseCountry(d.play);
   else if (d.paint) { brushC = d.paint; tool = 'add'; form = null; refresh(); }
   else if (d.pick) choosePick(d.pick);
   else if (d.editc) { form = clone(country(d.editc)); refresh(); }

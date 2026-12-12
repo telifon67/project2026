@@ -871,7 +871,7 @@ function curveAt(L, s) {
 // Подписи видны или скрыты целиком, без плавного затухания: при zoom (масштаб относительно полного вида
 // «вся карта») от LABEL_HIDE_ZOOM и ближе подписей нет ни у одной страны.
 // Мелкая подпись (шрифт на экране меньше LBL_MIN_PX) на дальнем зуме скрыта.
-const LABEL_HIDE_ZOOM = 3;
+const LABEL_HIDE_ZOOM = 7.15;
 const zoomNow = () => cam.k / k0;
 const labelsShown = () => zoomNow() < LABEL_HIDE_ZOOM;
 const lblAlpha = px => (px >= LBL_MIN_PX && labelsShown()) ? 1 : 0;

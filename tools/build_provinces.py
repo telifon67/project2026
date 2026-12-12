@@ -16,12 +16,14 @@ LON0, LAT0, R, proj() и VX, VY, VW, VH. Координаты в geojson — в 
 
 Шаг 2–3 (исторические границы и баланс, вторая половина файла):
   6) строит границы 1914, 1936 и 1939 годов (historical-basemaps + build_1939.py + ручные правки
-     из списков EDITS_*), режет по ним провинции и записывает каждой owner_1914/1936/1939;
-  7) ячейка = набор владельцев по всем годам; мелкие провинции сливаются только внутри ячейки,
+     из списков EDITS_*), режет по ним и по дополнительным линиям 1938–1941 (HIST_LINES) провинции
+     и записывает каждой owner_1914/1936/1939;
+  7) ячейка = набор владельцев по всем годам + зоны HIST_LINES; мелкие провинции (MIN по REGIONS/DENSITY)
+     сливаются только внутри ячейки,
      осколки без соседа своей ячейки приклеиваются к соседу (список — tools/out/slivers.txt);
   8) крупные провинции делятся на части примерно равной площади (k-means + Вороной);
   9) пишет tools/out/provinces_balanced.geojson, stats.txt и картинки debug_balanced.png,
-     debug_owners_<год>.png, debug_zoom_<регион>.png.
+     debug_owners_<год>.png, debug_zoom_<регион>.png, debug_hist_lines.png (отчёт — hist_lines.txt).
 
 Шаг 4–5 (экспорт в игру):
  10) острова: 12 крупных (KEEP_ISLANDS) — отдельные провинции, мелкие — к ближайшей провинции своей ячейки;
@@ -85,6 +87,31 @@ REGIONS = {
     'desert': ('Пустыни (Сахара, Аравия, Сирийская)',           1500,     6000),
     'sparse': ('Малонаселённые: Урал, Сибирь, Ср. Азия, Крайний Север, Гренландия', 900, 3000),
 }
+# Плотность провинций в Европе по странам (страна — современная, по Natural Earth adm0_a3; регион europe).
+# Страны не из таблицы берут MIN/MAX региона. Север Италии — 'ITA_N' (центр провинции севернее ITA_N_LAT).
+# Ориентиры: департамент Франции ≈ 5–6 тыс. км² ≈ 140 ед.²; провинция Нидерландов ≈ 3,5 тыс. км².
+DENSITY = {
+    #  страна     MIN_AREA  MAX_AREA
+    'FRA':   (55,  250),   # ≈ по департаментам: больше 250 ед.² (≈10 тыс. км²) делится, мельче 55 — сливается
+    'DEU':   (55,  130),
+    'POL':   (55,  130),
+    'CZE':   (50,  130),
+    'SVK':   (50,  130),
+    'AUT':   (50,  130),
+    'HUN':   (50,  130),
+    'CHE':   (35,  110),
+    'NLD':   (30,   90),
+    'BEL':   (30,   90),
+    'LUX':   (20,   70),
+    'DNK':   (35,  110),
+    'GBR':   (50,  130),
+    'IRL':   (50,  130),
+    'EST':   (50,  130),
+    'LVA':   (50,  130),
+    'LTU':   (50,  130),
+    'ITA_N': (50,  130),
+}
+ITA_N_LAT = 43.8
 _ap = argparse.ArgumentParser(description='Провинции карты: Natural Earth admin-1 + исторические границы')
 _ap.add_argument('--min-scale', type=float, default=1.0, help='множитель MIN_AREA всех регионов')
 _ap.add_argument('--max-scale', type=float, default=1.0, help='множитель MAX_AREA всех регионов')
@@ -97,6 +124,7 @@ if ARGS.out:
     OUT = os.path.abspath(ARGS.out)
 if ARGS.min_scale != 1 or ARGS.max_scale != 1:
     REGIONS = {k: (t, round(mn * ARGS.min_scale), round(mx * ARGS.max_scale)) for k, (t, mn, mx) in REGIONS.items()}
+    DENSITY = {k: (round(mn * ARGS.min_scale), round(mx * ARGS.max_scale)) for k, (mn, mx) in DENSITY.items()}
     print('Размеры провинций изменены:', ', '.join(f'{k} {mn}–{mx}' for k, (_, mn, mx) in REGIONS.items()))
 
 # Контуры регионов (долгота, широта); всё, что не попало ни в один, — Европа. Проверка идёт по порядку.
@@ -642,6 +670,7 @@ LAYERS = {}
 l14 = disjoint(hb_layer(1914))
 LAYERS[1914] = fill_layer(apply_edits(l14, 1914))
 l36 = disjoint(hb_layer(1938))
+HB38 = dict(l36)   # world_1938 до отката событий 1936–38: в нём есть Судеты и Первый Венский арбитраж
 LAYERS[1936] = fill_layer(apply_edits(l36, 1936))
 # 1939: слой 1936 + территории, сменившие владельца по build_1939.py (только переходы из TRANSFERS_1939)
 b39 = fill_layer(disjoint(G39))
@@ -664,12 +693,128 @@ for y in HIST_YEARS:
     print(f'  {y}: стран на карте {len(LAYERS[y])}')
 
 
+# ---------------------------------------------------------------- дополнительные исторические линии
+# Обязательные границы провинций для событий 1938–1941, которых нет среди HIST_YEARS: по ним сценарий
+# с такими границами можно собрать в редакторе. Сценариев на эти годы нет. Каждая линия — зона
+# (территория, перешедшая к другому владельцу); провинция целиком внутри зоны или целиком вне её.
+# Зона строится из уже существующих линий (слои лет, Natural Earth), а новые отрезки — по точкам (долгота,
+# широта) там, где линии нет ни в одном источнике. Территорию владельца зона не повторяет: в зону входят
+# только грани, которые в 1936 г. (после привязки к современным границам) принадлежат её владельцу. Точки — по описаниям договоров, точность ≈ 5–10 км.
+#   (код, год, владелец 1936 года, название, источник, территория). Грань входит в зону, только если
+#   в 1936 г. принадлежит этому владельцу (после привязки к современным границам).
+def _lay(y, t):
+    return LAYERS[y].get(t, Polygon())
+
+
+def _open(g, w=0.4):
+    """Убирает полоски уже 2·w (≈5 км) — шум между оцифровками разных источников."""
+    return unary_union(polys_of(g.buffer(-w).buffer(w)))
+
+
+_ZAK = M(names=('Zakarpattia',))
+# Раздел Польши, линия 28.09.1939 (договор о дружбе и границе): Писса — Нарев — Буг — Сан; советская сторона
+_PL_LINE = [(23.50, 54.30), (23.20, 54.05), (22.80, 54.00), (22.45, 54.00), (21.78, 53.55), (21.82, 53.40),
+            (21.88, 53.22), (21.70, 53.08), (21.80, 52.95), (21.95, 52.78), (22.05, 52.66), (22.40, 52.60),
+            (22.90, 52.42), (23.20, 52.25), (23.62, 52.10), (23.65, 51.60), (23.95, 51.25), (24.08, 50.85),
+            (24.20, 50.55), (24.25, 50.40), (23.85, 50.33), (23.40, 50.22), (23.00, 50.10), (22.81, 49.95),
+            (22.77, 49.80), (22.55, 49.78), (22.25, 49.80), (22.20, 49.57), (22.33, 49.47), (22.45, 49.35),
+            (22.65, 49.10), (22.75, 48.95)]
+_PL_SOV = LL(*_PL_LINE, (22.75, 47.0), (40.0, 47.0), (40.0, 57.0), (23.5, 57.0))
+# Второй Венский арбитраж (30.08.1940): линия от Салонты южнее Клужа и Тыргу-Муреша к северу от Брашова
+_TR_LINE = [(21.40, 46.62), (21.95, 46.70), (22.35, 46.78), (22.75, 46.70), (23.20, 46.65), (23.65, 46.70),
+            (24.00, 46.55), (24.40, 46.40), (24.75, 46.33), (25.10, 46.18), (25.40, 45.95), (25.65, 45.75),
+            (26.00, 45.70), (26.50, 45.65)]
+_TR_N = LL(*_TR_LINE, (30.0, 45.65), (30.0, 49.0), (21.0, 49.0), (21.0, 46.62))
+# Демаркационная линия Виши (22.06.1940): от Испании у Сен-Жан-Пье-де-Пора через Ангулем, Вьерзон, Мулен,
+# Шалон-сюр-Сон до Швейцарии у Женевы; свободная зона — к юго-востоку (с Корсикой)
+_VICHY_LINE = [(-1.25, 43.15), (-1.00, 43.50), (-0.55, 43.90), (-0.20, 44.45), (0.10, 44.90), (0.15, 45.40),
+               (0.55, 45.90), (0.65, 46.30), (0.90, 46.65), (1.30, 46.95), (1.80, 47.20), (2.10, 47.25),
+               (2.50, 47.00), (3.00, 46.80), (3.35, 46.55), (4.00, 46.60), (4.85, 46.75), (5.40, 46.85),
+               (5.60, 46.60), (5.90, 46.35), (6.00, 46.20)]
+_VICHY = LL(*_VICHY_LINE, (6.3, 46.5), (7.5, 46.5), (10.0, 43.0), (10.0, 41.0), (-2.0, 41.0))
+_YU_ALB_MK = ('Struga', 'Vevčani', 'Debar', 'Centar Župa', 'Mavrovo and Rostuša', 'Gostivar', 'Vrapčište',
+              'Tetovo', 'Tearce', 'Jegunovce', 'Bogovinje', 'Želino', 'Brvenica', 'Kičevo', 'Zajas', 'Oslomej',
+              'Vraneštica', 'Plasnica', 'Drugovo', 'Debarca')
+_KOS_GER = ('Leposavić', 'Zvečan', 'Zubin Potok', 'Kosovska Mitrovica', 'Vučitrn', 'Podujevo/Podujeva')
+_SVN = M('SVN')
+_SVN_HUN = _SVN.intersection(LL((15.98, 46.68), (16.10, 46.60), (16.25, 46.52), (16.42, 46.46), (16.65, 46.45),
+                                (16.70, 46.95), (15.95, 46.95)))
+_SVN_ITA = _SVN.intersection(LL((13.95, 46.15), (14.30, 46.13), (14.50, 46.13), (14.65, 46.10), (14.80, 46.03),
+                                (15.05, 45.98), (15.30, 45.92), (15.45, 45.83), (15.35, 45.60), (15.00, 45.40),
+                                (14.30, 45.40), (13.90, 45.70)))
+HIST_LINES = [
+    ('SUD', 1938, 'CZE', 'Судетская область и Петржалка — Германии (Мюнхенское соглашение, 30.09.1938; Петржалка — 24.11.1938)',
+     'historical-basemaps world_1938 (граница Германии)', _open(HB38.get('GER', Polygon()))),
+    ('VIE1', 1938, 'CZE', 'Юг Словакии и Подкарпатской Руси — Венгрии (Первый Венский арбитраж, 2.11.1938)',
+     'build_1939.py (Словакия), historical-basemaps world_1938 (Подкарпатье)',
+     unary_union([_lay(1939, 'HUN').difference(_ZAK), _open(HB38.get('HUN', Polygon()).intersection(_ZAK))])),
+    ('TES', 1938, 'CZE', 'Заользье (Тешинская область) и участки Словакии — Польше (октябрь–ноябрь 1938)', 'build_1939.py',
+     _lay(1939, 'POL').intersection(LL((17.5, 48.8), (20.5, 48.8), (20.5, 50.5), (17.5, 50.5)))),
+    ('PLSOV', 1939, 'POL', 'Раздел Польши: советская зона (линия 28.09.1939)',
+     'по тексту договора о дружбе и границе: Писса, Нарев, Буг, Сан (точки)', _PL_SOV),
+    ('VIL', 1939, 'POL', 'Виленский край — Литве (договор 10.10.1939)', 'по описанию договора (точки), Natural Earth',
+     M('LTU').difference(LL((25.60, 55.10), (27.0, 55.10), (27.0, 56.5), (25.60, 56.5)))
+     .difference(LL((23.0, 53.5), (24.55, 53.5), (24.55, 54.08), (23.0, 54.08)))),
+    ('KAR', 1940, 'FIN', 'Карельский перешеек, Выборг, Приладожье, Салла, Рыбачий — СССР (Московский мир, 12.03.1940)',
+     'Natural Earth (современная граница России = линия 1940, без Петсамо)',
+     M('RUS').difference(LL((26.5, 68.8), (31.7, 68.8), (31.7, 70.6), (26.5, 70.6)))),
+    ('BES', 1940, 'ROM', 'Бессарабия — СССР (28.06.1940)', 'Natural Earth (Молдавия и Украина)',
+     M('MDA', 'UKR').difference(M(names=('Chernivtsi',)))),
+    ('BUK', 1940, 'ROM', 'Северная Буковина и Герца — СССР (28.06.1940)', 'Natural Earth (Черновицкая область)',
+     M(names=('Chernivtsi',))),
+    ('NTR', 1940, 'ROM', 'Северная Трансильвания — Венгрии (Второй Венский арбитраж, 30.08.1940)',
+     'граница Венгрии 1914 (historical-basemaps), линия арбитража по точкам',
+     _lay(1914, 'AUH').intersection(_TR_N)),
+    ('SDOB', 1940, 'ROM', 'Южная Добруджа — Болгарии (Крайовский договор, 7.09.1940)', 'Natural Earth (граница Болгарии)',
+     M('BGR')),
+    ('VICHY', 1940, 'FRA', 'Свободная зона Виши (демаркационная линия, 22.06.1940)', 'по описанию линии (точки)',
+     _VICHY),
+    ('ITZ', 1940, 'FRA', 'Итальянская зона оккупации — Ментона (24.06.1940)', 'по описанию (точки)',
+     (LL((7.36, 43.74), (7.53, 43.77), (7.56, 43.86), (7.50, 43.96), (7.40, 43.93), (7.33, 43.80)))),
+    ('ALS', 1940, 'FRA', 'Эльзас-Лотарингия — аннексия Германией (1940), граница 1871–1918',
+     'граница Германии 1914 (historical-basemaps)', _lay(1914, 'GER')),
+    ('NDH', 1941, 'YUG', 'Независимое государство Хорватия (раздел Югославии, 1941)', 'Natural Earth (Хорватия, Босния, Срем)',
+     M('HRV', 'BIH', names=('Srem',))),
+    ('DALM', 1941, 'YUG', 'Губернаторство Далмация и Сушак, Крк, Раб — Италии (1941)', 'по описанию (точки)',
+     M('HRV').intersection(unary_union([
+         LL((14.60, 44.60), (15.25, 44.35), (15.55, 44.25), (15.95, 43.95), (16.15, 43.68), (16.35, 43.60),
+            (16.55, 43.55), (16.55, 43.35), (16.20, 43.30), (15.50, 43.60), (14.70, 44.20), (14.40, 44.50)),
+         LL((14.40, 45.38), (14.62, 45.34), (14.85, 45.15), (14.85, 44.68), (14.45, 44.70), (14.35, 45.00),
+            (14.25, 45.20))]))),
+    ('SLOG', 1941, 'YUG', 'Верхняя Крайна и Нижняя Штирия — Германии (1941)', 'по описанию (точки), Natural Earth',
+     _SVN.difference(_SVN_HUN).difference(_SVN_ITA)),
+    ('SLOI', 1941, 'YUG', 'Люблянская провинция — Италии (1941)', 'по описанию (точки)', _SVN_ITA),
+    ('PREK', 1941, 'YUG', 'Прекмурье — Венгрии (1941)', 'по течению Муры (точки)', _SVN_HUN),
+    ('MEDJ', 1941, 'YUG', 'Меджимурье — Венгрии (1941)', 'Natural Earth (Меджимурская жупания)',
+     M(names=('Međimurje',))),
+    ('BACK', 1941, 'YUG', 'Бачка — Венгрии (1941)', 'Natural Earth (округа Бачки)',
+     M(names=('North Bačka', 'West Bačka', 'South Bačka'))),
+    ('BARA', 1941, 'YUG', 'Баранья — Венгрии (1941)', 'к северу от Дравы (точки)',
+     M(names=('Osijek-Baranja',)).intersection(
+         LL((18.40, 45.75), (18.55, 45.70), (18.70, 45.58), (18.90, 45.57), (18.95, 45.95), (18.30, 45.95)))),
+    ('MNE', 1941, 'YUG', 'Черногория — итальянское губернаторство (1941)', 'Natural Earth (Черногория)',
+     M('MNE')),
+    ('KOSA', 1941, 'YUG', 'Косово и запад Македонии — Албании (1941)', 'Natural Earth (общины Косова и Македонии)',
+     (unary_union([M('KOS').difference(M(names=_KOS_GER)), M(names=_YU_ALB_MK)]))),
+    ('MKBG', 1941, 'YUG', 'Вардарская Македония, Пирот, Пчиня — Болгарии (1941)', 'Natural Earth (общины, округа)',
+     (unary_union([M('MKD').difference(M(names=_YU_ALB_MK)), M(names=('Pirot', 'Pčinja'))]))),
+]
+
+HIST_LINES = [(c, y, b, n, src, unary_union(polys_of(shapely.make_valid(g).intersection(LAND))))
+              for c, y, b, n, src, g in HIST_LINES]
+for c, y, b, n, src, g in HIST_LINES:
+    if g.area < 0.5:
+        sys.exit(f'Историческая линия {c} ({n}) пуста — проверьте построение')
+
 # ---------------------------------------------------------------- разрезка провинций по границам всех лет
 print('Режу провинции по историческим границам…')
 GRID = 0.01
 lines = [shapely.set_precision(r['geom'], GRID).boundary for r in recs]
 for y in HIST_YEARS:
     lines += [shapely.set_precision(g, GRID).boundary for g in LAYERS[y].values()]
+ZONES = {c: shapely.set_precision(g, GRID) for c, _, _, _, _, g in HIST_LINES}
+ZONE_BASE = {c: b for c, _, b, _, _, _ in HIST_LINES}
+lines += [g.boundary for g in ZONES.values()]
 noded = unary_union(lines)
 faces = np.array([f for f in shapely.get_parts(shapely.polygonize([noded])) if f.area > 1e-6], dtype=object)
 rp = shapely.point_on_surface(faces)
@@ -708,6 +853,18 @@ def region_of(x, y):
     return 'europe'
 
 
+def sizes(region, country, x, y):
+    """(MIN_AREA, MAX_AREA) провинции: по таблице DENSITY для стран Европы, иначе по региону."""
+    if region == 'europe':
+        if country == 'ITA':
+            lat = float(unproj(np.array([x]), np.array([y]))[1][0])
+            if lat >= ITA_N_LAT:
+                return DENSITY['ITA_N']
+        if country in DENSITY:
+            return DENSITY[country]
+    return REGIONS[region][1:]
+
+
 snapped = 0
 tag_total = {y: {} for y in HIST_YEARS}
 for y in HIST_YEARS:
@@ -718,7 +875,7 @@ for i, p in enumerate(face_prov):
     by_prov.setdefault(p, []).append(i)
 for p, idx in by_prov.items():
     c = recs[p]['geom'].centroid
-    mn = REGIONS[region_of(c.x, c.y)][1]
+    mn = sizes(region_of(c.x, c.y), recs[p]['country'], c.x, c.y)[0]
     for y in HIST_YEARS:
         share = {}
         for i in idx:
@@ -813,17 +970,74 @@ with open(os.path.join(OUT, 'border_slivers.txt'), 'w', encoding='utf-8') as fh:
     for y, t, to, k, a, w, lo, la in SLIVER_LOG:
         fh.write(f'{y}\t{t}\t{to}\t{k}\t{a:.0f}\t{w:.1f}\t{lo:.2f}\t{la:.2f}\n')
 
+# зоны дополнительных линий: у каждой грани — набор зон, в которые она входит (только грани владельца
+# зоны в 1936 г.: полоска, отошедшая при привязке соседу, в зону не входит)
+face_zone = [[] for _ in faces]
+_zt = STRtree(faces)
+for c, g in ZONES.items():
+    for i in _zt.query(g, predicate='intersects'):
+        if face_own[1936][i] == ZONE_BASE[c] and g.contains(rp[i]):
+            face_zone[i].append(c)
+face_zone = [tuple(z) for z in face_zone]
+# Узкие полосы зон: связный кусок с одним владельцем 1936 г. и одним набором зон, средней ширины 2·S/P
+# меньше ZONE_SLIVER_KM, получает набор зон соседа того же владельца с самой длинной общей границей.
+# Так убираются щели между линией зоны и границей владельца, взятыми из разных источников (Судеты по
+# world_1938 у границы Чехословакии по Natural Earth). Список — tools/out/zone_slivers.txt.
+ZONE_SLIVER_KM = 4
+ZONE_LOG = []
+for _it in range(4):
+    seen, changed = np.zeros(len(faces), bool), 0
+    for s0 in range(len(faces)):
+        if seen[s0]:
+            continue
+        key = (face_own[1936][s0], face_zone[s0])
+        comp, todo = [s0], [s0]
+        seen[s0] = True
+        while todo:
+            x = todo.pop()
+            for n in face_adj[x]:
+                if not seen[n] and (face_own[1936][n], face_zone[n]) == key:
+                    seen[n] = True
+                    comp.append(n)
+                    todo.append(n)
+        cs = set(comp)
+        nb = {}
+        for x in comp:
+            for n, l in face_adj[x].items():
+                if n not in cs and face_own[1936][n] == key[0]:
+                    nb[face_zone[n]] = nb.get(face_zone[n], 0) + l
+        if not nb:
+            continue
+        g = shapely.coverage_union_all(faces[comp])
+        a_km, w_km = g.area * KM_PER_UNIT ** 2, 2 * g.area / max(g.length, 1e-9) * KM_PER_UNIT
+        if w_km >= ZONE_SLIVER_KM:
+            continue
+        to = max(nb, key=nb.get)
+        for x in comp:
+            face_zone[x] = to
+        changed += 1
+        c = g.representative_point()
+        lon, lat = unproj(np.array([c.x]), np.array([c.y]))
+        ZONE_LOG.append((key[0], '+'.join(key[1]) or '—', '+'.join(to) or '—', a_km, w_km, float(lon[0]), float(lat[0])))
+    if not changed:
+        break
+with open(os.path.join(OUT, 'zone_slivers.txt'), 'w', encoding='utf-8') as fh:
+    fh.write(f'Узкие полосы зон (ширина < {ZONE_SLIVER_KM} км): владелец 1936, было, стало, км², ширина км, долгота, широта\n')
+    for r in ZONE_LOG:
+        fh.write('\t'.join(map(str, r[:3])) + f'\t{r[3]:.0f}\t{r[4]:.1f}\t{r[5]:.2f}\t{r[6]:.2f}\n')
+print(f'  узких полос зон исправлено: {len(ZONE_LOG)}')
+
 # ---------------------------------------------------------------- ячейки и граф соседства
 cell_of_face = [tuple(face_own[y][i] for y in HIST_YEARS) for i in range(len(faces))]
 unit_key = {}
 U = []  # единицы: кусок современной провинции с одной ячейкой
 face_unit = np.zeros(len(faces), int)
 for i in range(len(faces)):
-    k = (face_prov[i], cell_of_face[i])
+    k = (face_prov[i], cell_of_face[i], face_zone[i])
     if k not in unit_key:
         unit_key[k] = len(U)
         r = recs[face_prov[i]]
-        U.append({'cell': cell_of_face[i], 'faces': [], 'area': 0.0, 'cx': 0.0, 'cy': 0.0,
+        U.append({'cell': cell_of_face[i], 'zone': face_zone[i], 'faces': [], 'area': 0.0, 'cx': 0.0, 'cy': 0.0,
                   'countries': {}, 'names': {}, 'keys': set()})
     u = U[unit_key[k]]
     face_unit[i] = unit_key[k]
@@ -861,8 +1075,20 @@ def u_region(u):
     return region_of(u['cx'] / u['area'], u['cy'] / u['area'])
 
 
+def u_sizes(u):
+    return sizes(u['region'], u_country(u), u['cx'] / u['area'], u['cy'] / u['area'])
+
+
+def same_cell(a, b):
+    """Одна ячейка: те же владельцы во все годы и те же зоны дополнительных линий."""
+    return a['cell'] == b['cell'] and a.get('zone', ()) == b.get('zone', ())
+
+
+# Кусок зоны крупнее этого не приклеивается через линию как осколок (Ментона), мельче — шум оцифровки
+ZONE_KEEP = 3.0   # ед.² (≈120 км²)
 for u in U:
     u['region'] = u_region(u)
+    u['mn'], u['mx'] = u_sizes(u)
 print(f'  кусков (провинция × ячейка): {len(U)}, разных ячеек: {len({u["cell"] for u in U})}')
 
 # ---------------------------------------------------------------- слияние мелкого
@@ -880,6 +1106,7 @@ def merge(src, dst):
     d['faces'] += s['faces']
     d['keys'] |= s['keys']
     d['region'] = u_region(d)
+    d['mn'], d['mx'] = u_sizes(d)
     for n, l in adj[src].items():
         if n == dst:
             continue
@@ -902,18 +1129,19 @@ while heap:
     if not alive[i] or ar != U[i]['area']:
         continue
     u = U[i]
-    mn, mx = REGIONS[u['region']][1:]
+    mn, mx = u['mn'], u['mx']
     if ar >= mn:
         continue
-    same = [n for n in adj[i] if U[n]['cell'] == u['cell']]
+    same = [n for n in adj[i] if same_cell(U[n], u)]
+    glue = [n for n in adj[i] if set(U[n]['cell']) & set(u['cell'])
+            and (U[n]['zone'] == u['zone'] or ar < ZONE_KEEP)]
     if same:
         cc = u_country(u)
-        t = max(same, key=lambda n: (u_country(U[n]) == cc,
-                                     U[n]['area'] + ar <= REGIONS[U[n]['region']][2], adj[i][n]))
-    elif ar < mn / 4 and all(carriers[k] > 1 for k in zip(HIST_YEARS, u['cell'])) and any(set(U[n]['cell']) & set(u['cell']) for n in adj[i]):
+        t = max(same, key=lambda n: (u_country(U[n]) == cc, U[n]['area'] + ar <= U[n]['mx'], adj[i][n]))
+    elif ar < mn / 4 and all(carriers[k] > 1 for k in zip(HIST_YEARS, u['cell'])) and glue:
         # осколок: к соседу с самой длинной границей среди тех, с кем есть общий владелец хотя бы в один год
         # (кусок, чужой соседям во все годы, — это отдельная территория вроде Андорры, его не трогаем)
-        t = max((n for n in adj[i] if set(U[n]['cell']) & set(u['cell'])), key=adj[i].get)
+        t = max(glue, key=adj[i].get)
         c = shapely.Point(u['cx'] / ar, u['cy'] / ar)
         lon, lat = unproj(np.array([c.x]), np.array([c.y]))
         slivers.append({'area': ar, 'cell': u['cell'], 'into': U[t]['cell'], 'lon': float(lon[0]),
@@ -1011,11 +1239,11 @@ for i in units:
     geom = shapely.coverage_union_all(faces[u['faces']])
     geom = unary_union(polys_of(shapely.make_valid(geom)))
     name_key, name = max(u['names'], key=u['names'].get)
-    base = {'cell': u['cell'], 'country': u_country(u), 'key': name_key, 'name': name, 'rname': name,
-            'region': u['region'], 'keys': sorted(u['keys'])}
-    mx = REGIONS[u['region']][2]
+    base = {'cell': u['cell'], 'zone': u['zone'], 'country': u_country(u), 'key': name_key, 'name': name,
+            'rname': name, 'region': u['region'], 'keys': sorted(u['keys']), 'mn': u['mn'], 'mx': u['mx']}
+    mx = u['mx']
     if geom.area > mx:
-        parts = split_to_max(geom, REGIONS[u['region']][1], mx, seed=i)
+        parts = split_to_max(geom, u['mn'], mx, seed=i)
         k = len(parts)
         n_split += 1
         c0 = geom.centroid
@@ -1080,7 +1308,7 @@ for code, (iname, lo, la) in KEEP_ISLANDS.items():
         f = final[i]
         isl = unary_union(ps)
         f['geom'] = unary_union([p for p in polys_of(f['geom']) if not any(p.equals(q) for q in ps)])
-        same = [w for w in whole if final[w]['cell'] == f['cell']]
+        same = [w for w in whole if same_cell(final[w], f)]
         if same:
             t = max(same, key=lambda w: final[w]['geom'].boundary.intersection(isl.buffer(0.05)).length)
             final[t]['geom'] = unary_union([final[t]['geom'], isl])
@@ -1091,12 +1319,12 @@ for code, (iname, lo, la) in KEEP_ISLANDS.items():
         print(f'  [острова] {iname} вырезан из «{f["name"]}»')
     # мелкие провинции внутри острова (Меллиха на Мальте) — к соседу на том же острове той же ячейки
     while True:
-        small = [w for w in whole if final[w]['geom'].area < REGIONS[final[w]['region']][1]
-                 and any(o != w and final[o]['cell'] == final[w]['cell'] for o in whole)]
+        small = [w for w in whole if final[w]['geom'].area < final[w]['mn']
+                 and any(o != w and same_cell(final[o], final[w]) for o in whole)]
         if not small:
             break
         w = min(small, key=lambda w: final[w]['geom'].area)
-        o = min((o for o in whole if o != w and final[o]['cell'] == final[w]['cell']),
+        o = min((o for o in whole if o != w and same_cell(final[o], final[w])),
                 key=lambda o: final[o]['geom'].distance(final[w]['geom']))
         final[o]['geom'] = unary_union([final[o]['geom'], final[w]['geom']])
         final[w]['geom'] = Polygon()
@@ -1115,12 +1343,12 @@ while True:
     has_nb = np.zeros(len(final), bool)
     has_nb[a_[a_ != b_]] = True
     cand = [i for i, f in enumerate(final) if not has_nb[i] and id(f) not in keep_ids
-            and f['geom'].area < REGIONS[f['region']][1] and not f.get('_lonely')]
+            and f['geom'].area < f['mn'] and not f.get('_lonely')]
     if not cand:
         break
     i = min(cand, key=lambda i: final[i]['geom'].area)
     f = final[i]
-    same = [j for j, g in enumerate(final) if j != i and g['cell'] == f['cell']]
+    same = [j for j, g in enumerate(final) if j != i and same_cell(g, f)]
     d = [final[j]['geom'].distance(f['geom']) for j in same]
     if not same or min(d) > ISLAND_MAX_DIST:
         f['_lonely'] = True
@@ -1207,7 +1435,7 @@ ar = np.array([f['area'] for f in final])
 st.append(f'{"ВСЕГО":42s} {"":5s} {"":5s} {len(ar):6d} {ar.min():8.1f} {np.median(ar):8.1f} {ar.max():8.1f}')
 st.append('')
 st.append(f'Осколков приклеено к чужой ячейке: {len(slivers)} (список — tools/out/slivers.txt)')
-smalls = [f for f in final if f['area'] < REGIONS[f['region']][1]]
+smalls = [f for f in final if f['area'] < f['mn']]
 st.append(f'Провинций меньше MIN_AREA своего региона (нет соседа той же ячейки): {len(smalls)}')
 for f in sorted(smalls, key=lambda f: f['area']):
     st.append(f'  {f["id"]:5d} {f["name"][:40]:40s} {f["area"]:7.1f}  ' + '/'.join(f['cell']))
@@ -1229,6 +1457,34 @@ with open(os.path.join(OUT, 'slivers.txt'), 'w', encoding='utf-8') as fh:
         fh.write(f"{s['area']:8.2f} {s['lon']:8.2f} {s['lat']:7.2f}  {'/'.join(s['cell'])} → {'/'.join(s['into'])}"
                  f"  ({s['name']} → {s['into_name']})\n")
 
+# дополнительные исторические линии: проверка, что провинции не пересекают линию, и отчёт
+with open(os.path.join(OUT, 'hist_lines.txt'), 'w', encoding='utf-8') as fh:
+    fh.write('Дополнительные исторические линии (обязательные границы провинций). Площадь — км²; '
+             'провинций — сколько провинций целиком внутри зоны; пересекают — провинции, у которых внутри зоны '
+             'и внутри, и снаружи зоны есть кусок не меньше ZONE_KEEP и средней шириной от 2·ZONE_SLIVER_KM (должно быть 0).\n')
+    fh.write('код\tгод\tплощадь\tпровинций\tпересекают\tсобытие\tисточник\n')
+    bad_total = 0
+    for c, y, b, n, src, g in HIST_LINES:
+        inside = [x for x in final if c in x['zone']]
+        cand = [x for x in final if x['geom'].intersects(g)]
+        # кусок зоны меньше ZONE_KEEP мог приклеиться через линию как шум оцифровки — это не пересечение
+        bad = []
+        for x in cand:
+            if x['owner_1936'] != b:
+                continue
+            minor = min(x['geom'].intersection(g), x['geom'].difference(g), key=lambda q: q.area)
+            # узкая полоса (её отдали соседу намеренно, см. zone_slivers.txt) — не пересечение
+            wide = [p for p in polys_of(minor) if p.area >= ZONE_KEEP
+                    and 2 * p.area / p.length * KM_PER_UNIT >= 2 * ZONE_SLIVER_KM]
+            if wide:
+                bad.append(x)
+        bad_total += len(bad)
+        fh.write(f'{c}\t{y}\t{sum(x["area"] for x in inside) * KM_PER_UNIT ** 2:.0f}\t{len(inside)}\t{len(bad)}\t{n}\t{src}\n')
+        for x in bad:
+            fh.write(f'\t\t\t\t\t  пересекает: {x["id"]} {x["name"]}\n')
+print(f'  дополнительных исторических линий: {len(HIST_LINES)}, провинций поперёк линий: {bad_total} '
+      f'(отчёт — hist_lines.txt)')
+
 # ---------------------------------------------------------------- geojson
 feats = []
 for f in final:
@@ -1237,7 +1493,7 @@ for f in final:
                   'properties': {'id': f['id'], 'key': f['key'], 'name': f['name'], 'country': f['country'],
                                  'region': f['region'], 'area': f['area'], 'lx': f['lx'], 'ly': f['ly'],
                                  **{f'owner_{y}': f[f'owner_{y}'] for y in HIST_YEARS},
-                                 'nb': sorted(f['nb']), 'admin1': f['keys']},
+                                 'nb': sorted(f['nb']), 'admin1': f['keys'], 'zones': list(f['zone'])},
                   'geometry': mapping(g)})
 with open(os.path.join(OUT, 'provinces_balanced.geojson'), 'w', encoding='utf-8') as fh:
     json.dump({'type': 'FeatureCollection',
@@ -1476,7 +1732,8 @@ def export_game(game):
     city = cities_mod.assign(final, cities_mod.load_places(SOURCES, proj), years,
                              os.path.join(game, 'data', 'city_names_historical.json'), caps, OUT,
                              cities_mod.load_areas(os.path.join(game, 'data', 'historical_areas.json'), proj),
-                             cities_mod.load_regions(os.path.join(game, 'data', 'regions_1936.json')))
+                             cities_mod.load_regions(os.path.join(game, 'data', 'regions_1936.json')),
+                             cities_mod.load_towns(os.path.join(game, 'data', 'towns_extra.json'), proj))
     pnames = province_names.build(final, years, game, mv, load_migrations(game), OUT, city)
     # население, развитость, инфраструктура (tools/province_stats.py): в сценарий, provinces{id: {...}}
     import province_stats as pstats
@@ -1659,6 +1916,35 @@ if PSTATS:
     img = render(3, fill=lambda f: hexrgb(pstats.DEV_RAMP[st[f['id']]['infrastructure'] - 1]),
                  labels=lambda f: str(st[f['id']]['infrastructure']), thick='owner_1936', title='Инфраструктура 1936 (1–10)')
     img.save(os.path.join(OUT, 'debug_infrastructure.png'), optimize=True)
+# дополнительные исторические линии 1938–1941: провинции зон в цвете зоны, остальные бледные по владельцу 1936
+xy = [proj(lo, la) for lo in np.linspace(-5, 31, 13) for la in np.linspace(41, 62, 13)]
+bb = (min(p[0] for p in xy), min(p[1] for p in xy), max(p[0] for p in xy), max(p[1] for p in xy))
+S = 1800 / (bb[2] - bb[0])
+import colorsys
+ZCOL = {}
+for k, (c, y, *_rest) in enumerate(HIST_LINES):
+    h = (k * 0.61803) % 1
+    ZCOL[c] = tuple(int(255 * v) for v in colorsys.hsv_to_rgb(h, 0.75, 0.95))
+pale = lambda t: tuple(int(v * 0.35 + 255 * 0.65) for v in tag_color(t))
+img = render(S, bb, fill=lambda f: ZCOL[f['zone'][-1]] if f['zone'] else pale(f['owner_1936']), thick='owner_1936',
+             title='Дополнительные исторические линии 1938–1941 (зоны — в цвете, границы — владельцы 1936)')
+dr = ImageDraw.Draw(img)
+fnt = font(15)
+for c, y, b, n, src, g in HIST_LINES:
+    ps = [x['geom'] for x in final if c in x['zone']]
+    if not ps:
+        continue
+    p = unary_union(ps).representative_point()
+    dr.text(((p.x - bb[0]) * S, (p.y - bb[1]) * S), c, fill=(0, 0, 0), font=font(16), anchor='mm', stroke_width=3,
+            stroke_fill=(255, 255, 255))
+leg = Image.new('RGB', (img.size[0], img.size[1] + 18 * len(HIST_LINES) + 16), (255, 255, 255))
+leg.paste(img, (0, 0))
+img, yy = leg, img.size[1] + 8
+dr = ImageDraw.Draw(img)
+for k, (c, y, b, n, src, g) in enumerate(HIST_LINES):
+    dr.rectangle((8, yy + 18 * k + 3, 20, yy + 18 * k + 15), fill=ZCOL[c])
+    dr.text((26, yy + 18 * k), f'{c} {y}: {n}. Источник: {src}', fill=(0, 0, 0), font=font(12))
+img.save(os.path.join(OUT, 'debug_hist_lines.png'), optimize=True)
 # границы для игры (edges): серые — внутри одного владельца 1936, чёрные — между владельцами, синие — берег
 if GAME_EDGES:
     S = 3
@@ -1677,4 +1963,4 @@ if GAME_EDGES:
     dr.text((10, 10), f'Границы для игры (edges), владельцы 1936: {len(GAME_EDGES)} участков', fill=(0, 0, 0), font=font(28))
     img.save(os.path.join(OUT, 'debug_edges.png'), optimize=True)
 print('Сохранено: tools/out/provinces_balanced.geojson, stats.txt, slivers.txt, debug_balanced.png, '
-      'debug_owners_*.png, debug_zoom_*.png' + (', debug_edges.png' if GAME_EDGES else ''))
+      'debug_owners_*.png, debug_zoom_*.png, debug_hist_lines.png' + (', debug_edges.png' if GAME_EDGES else ''))

@@ -24,7 +24,16 @@ h1{font:400 24px/1.05 "Russo One",sans-serif;margin:0}
 .fl.big{width:60px;height:40px}
 main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
 #wrap{position:relative;overflow:hidden;touch-action:none;cursor:grab;background:#0c2433}
-#wrap.drag{cursor:grabbing}#wrap.paint{cursor:crosshair}
+#wrap.drag{cursor:grabbing}#wrap.fill{cursor:cell}
+#wrap.brush{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'%3E%3Cpath d='M20.7 3.3a1 1 0 0 0-1.4 0L10 12.6l1.4 1.4 9.3-9.3a1 1 0 0 0 0-1.4zM8.6 14c-1.9 0-3.4 1.5-3.4 3.4 0 1.1-.9 2-2.2 2.1.9 1.2 2.4 1.9 4 1.9 2.9 0 5.2-2.3 5.2-5.2L8.6 14z' fill='%23fff' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E") 3 24,crosshair}
+#wrap.eraser{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'%3E%3Cpath d='M15.1 3.6a2 2 0 0 1 2.8 0l3.5 3.5a2 2 0 0 1 0 2.8L12 19.3h7v2H8.6l-5-5a2 2 0 0 1 0-2.8L15.1 3.6z' fill='%23ff9b8c' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E") 5 22,crosshair}
+.tools{position:absolute;inset-inline-end:12px;top:12px;display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;background:#08120dcc;padding:4px;border-radius:10px;max-width:calc(100% - 300px)}
+.tools:empty{display:none}
+.tools button{display:flex;align-items:center;gap:6px;border:0;background:none;color:var(--mut);font:700 14px "PT Sans",sans-serif;padding:6px 10px;border-radius:7px;cursor:pointer;min-height:36px}
+.tools button.on{background:var(--gold);color:#1a1a1a}.tools button:disabled{opacity:.4;cursor:default}
+.tools kbd{font:12px ui-monospace,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
+.tools .plate{display:flex;align-items:center;gap:8px;padding:0 8px;font-size:14px;max-width:220px;white-space:nowrap;overflow:hidden}.tools .plate b{overflow:hidden;text-overflow:ellipsis}.tools .mut{color:var(--mut);font-weight:400}
+.tools select{width:auto;max-width:180px;min-height:36px;padding:4px 8px;font-size:14px}
 canvas{display:block;width:100%;height:100%}
 #tip{position:absolute;pointer-events:none;background:#08120de8;color:#fff;padding:5px 10px;border-radius:6px;font-size:14px;white-space:nowrap;display:none;transform:translate(14px,14px);box-shadow:0 2px 8px #0008}
 #tip small{color:var(--mut)}
@@ -92,6 +101,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
     <canvas id="cv"></canvas>
     <div id="tip"></div>
     <div class="layers" id="layers"></div>
+    <div class="tools" id="tools"></div>
     <div id="banner"></div>
     <div class="zoom">
       <button id="zin" aria-label="Приблизить">+</button>
@@ -301,7 +311,10 @@ function zoomAt(f, sx, sy) {
 }
 
 // ---------- отрисовка ----------
-let layer = 'pol', mode = 'game', sel = null, hov = null, paint = null, form = null, panelView = null, raf = 0;
+let layer = 'pol', mode = 'game', sel = null, hov = null, form = null, panelView = null, raf = 0;
+// редактор: инструмент (brush — кисть, eraser — ластик, fill — заливка), страна кисти, выделенные провинции
+let tool = null, brushC = null;
+const multi = new Set();
 function draw() { if (!raf) raf = requestAnimationFrame(render); }
 const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 function render() {
@@ -320,9 +333,14 @@ function render() {
     const pol = layer === 'pol' || layer === 'nb';
     if (pol) for (const p of D.provinces) {
       const c = ownerOf(p.id); if (!c) continue;
-      ctx.fillStyle = rgba(c.color, paint && c.id === paint ? .8 : .58); ctx.fill(p.path);
+      ctx.fillStyle = rgba(c.color, tool && c.id === brushC ? .78 : .58); ctx.fill(p.path);
     }
-    if (hov) { ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill(P[hov].path); }
+    if (multi.size) { ctx.fillStyle = 'rgba(255,255,255,.28)'; for (const id of multi) if (P[id]) ctx.fill(P[id].path); }
+    if (hov) {
+      const bc = mode === 'edit' && (tool === 'brush' || tool === 'fill') && country(brushC);
+      ctx.fillStyle = bc ? rgba(bc.color, .9) : tool === 'eraser' && mode === 'edit' ? 'rgba(20,20,20,.55)' : 'rgba(255,255,255,.14)';
+      ctx.fill(P[hov].path);
+    }
     // границы: толщина в пикселях экрана, от масштаба не зависит
     edgeGroups(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(12,20,16,.32)'; ctx.lineWidth = .7 / k; ctx.stroke(thinPath);
@@ -337,11 +355,16 @@ function render() {
   const ring = (pid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(P[pid].path); };
   const outline = (cid, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w / k; ctx.stroke(borderOf(cid)); };
   if (mode === 'game' && me && layer !== 'id') outline(me, '#ffc93c', 2.4);
-  if (paint) { ctx.setLineDash([4 / k, 3 / k]); outline(paint, '#fff', 1.8); ctx.setLineDash([]); }
+  if (mode === 'edit' && tool && country(brushC)) { ctx.setLineDash([4 / k, 3 / k]); outline(brushC, '#fff', 1.8); ctx.setLineDash([]); }
+  if (multi.size) { ctx.setLineDash([3 / k, 2 / k]); for (const id of multi) if (P[id]) ring(id, '#fff', 1.6); ctx.setLineDash([]); }
   if (panelView === 'migr' && migReport) { ctx.setLineDash([3 / k, 2 / k]); for (const a of migReport.amb) ring(a.id, '#ffc93c', 2); ctx.setLineDash([]); }
   if (sel) ring(sel, '#fff', 2.6);
   // подписи государств: по центру масс провинций, размер — от суммарной площади
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (boxSel) {
+    const x = Math.min(boxSel.x0, boxSel.x1), y = Math.min(boxSel.y0, boxSel.y1), w = Math.abs(boxSel.x1 - boxSel.x0), h = Math.abs(boxSel.y1 - boxSel.y0);
+    ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+  }
   if (layer !== 'pol') return;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   for (const L of countryLabels()) {
@@ -395,33 +418,55 @@ function countryLabels() {
 document.fonts && document.fonts.ready.then(draw);
 
 // ---------- мышь и касания ----------
-const ptr = new Map(); let moved = 0, pinch = 0;
+// Без инструмента: левая кнопка/палец двигает карту, клик выбирает провинцию, Ctrl+клик — добавить к выделению,
+// Ctrl или Shift + протянуть — рамка выделения. С кистью или ластиком: провинция под курсором меняется
+// при простом движении мыши (или пальца), карта двигается правой/средней кнопкой или двумя пальцами.
+const ptr = new Map(); let moved = 0, pinch = 0, mid = null, panBtn = false, boxSel = null, touchPaint = null, lastPaint = null;
 const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const drawTool = () => mode === 'edit' && (tool === 'brush' || tool === 'eraser');
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * .0015), ...local(e)); }, {passive: false});
+cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && drawTool() && e.button === 0) return; // левая кнопка с кистью ничего не делает
   cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]); moved = 0;
-  if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  panBtn = e.pointerType === 'mouse' && e.button !== 0;
+  if (mode === 'edit' && e.pointerType === 'mouse' && e.button === 0 && (e.ctrlKey || e.shiftKey || e.metaKey) && !tool) {
+    const [sx, sy] = local(e); boxSel = {x0: sx, y0: sy, x1: sx, y1: sy, add: true};
+  }
+  if (e.pointerType !== 'mouse' && drawTool() && ptr.size === 1) { touchPaint = e.pointerId; lastPaint = null; } // рисует при движении; второй палец — карта
+  if (ptr.size === 2) {
+    if (touchPaint !== null) { touchPaint = null; endStroke(); }
+    const [a, b] = [...ptr.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  }
 });
 cv.addEventListener('pointermove', e => {
-  if (!ptr.has(e.pointerId)) { hover(...local(e)); return; }
+  if (!ptr.has(e.pointerId)) { hover(...local(e)); if (drawTool()) brushAt(...local(e)); return; }
   const prev = ptr.get(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touchPaint === e.pointerId) { moved += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]); if (moved > 4) brushAt(...local(e)); return; }
+  if (boxSel) { const [sx, sy] = local(e); boxSel.x1 = sx; boxSel.y1 = sy; draw(); return; }
   if (ptr.size === 1) {
     const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
     if (moved > 5) { wrap.classList.add('drag'); tip.style.display = 'none'; }
     cam.x -= dx / cam.k; cam.y -= dy / cam.k; clamp(); draw();
   } else if (ptr.size === 2) {
     const [a, b] = [...ptr.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); moved = 99;
-    if (pinch) zoomAt(d / pinch, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch = d;
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (mid) { cam.x -= (m[0] - mid[0]) / cam.k; cam.y -= (m[1] - mid[1]) / cam.k; clamp(); }
+    if (pinch) zoomAt(d / pinch, m[0] - r.left, m[1] - r.top); else draw();
+    pinch = d; mid = m;
   }
 });
 const up = e => {
   if (!ptr.has(e.pointerId)) return;
   ptr.delete(e.pointerId); wrap.classList.remove('drag');
-  if (moved <= 5 && !ptr.size) clickMap(...toMap(...local(e)));
-  if (ptr.size < 2) pinch = 0;
+  if (touchPaint === e.pointerId) { if (moved <= 4) brushAt(...local(e)); touchPaint = null; endStroke(); } // касание без движения — одна провинция
+  else if (boxSel) { finishBox(e); }
+  else if (moved <= 5 && !ptr.size && !panBtn && !(drawTool() && e.pointerType === 'mouse')) clickMap(...toMap(...local(e)), e);
+  if (ptr.size < 2) { pinch = 0; mid = null; }
+  if (!ptr.size) panBtn = false;
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; if (hov) { hov = null; draw(); } });
+cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; lastPaint = null; endStroke(); if (hov) { hov = null; draw(); } });
 function hover(sx, sy) {
   const id = pick(...toMap(sx, sy));
   if (id !== hov) { hov = id; draw(); }
@@ -430,15 +475,61 @@ function hover(sx, sy) {
   tip.innerHTML = `${esc(P[id].name)}<br><small>${c ? esc(c.name) : 'Ничья земля'}</small>`;
   tip.style.display = 'block'; tip.style.left = sx + 'px'; tip.style.top = sy + 'px';
 }
-function clickMap(mx, my) {
-  const id = pick(mx, my);
-  if (paint) {
-    if (!id) return;
-    snap();
-    if (scen.owners[id] === paint) delete scen.owners[id]; else scen.owners[id] = paint;
-    save(); sel = id; refresh(); return;
+
+// ---------- кисть и ластик: один шаг отмены на непрерывный проход по карте ----------
+let strokeOpen = false, strokeTimer = 0, strokeChanged = false;
+let enterAt = 0; // кисть начинает рисовать через 0,25 с после входа курсора на карту: путь от панели до карты не красится
+cv.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') enterAt = performance.now(); });
+function brushAt(sx, sy) {
+  if (!drawTool() || (tool === 'brush' && !country(brushC))) return;
+  if (!touchPaint && performance.now() - enterAt < 250) { lastPaint = null; return; }
+  clearTimeout(strokeTimer); strokeTimer = setTimeout(endStroke, 1000); // пауза больше секунды — конец прохода
+  // быстрое движение: проверяем точки по пути от прошлой позиции, чтобы не пропускать провинции
+  const from = lastPaint || [sx, sy], n = Math.max(1, Math.ceil(Math.hypot(sx - from[0], sy - from[1]) / 3));
+  for (let i = 1; i <= n; i++) {
+    const id = pick(...toMap(from[0] + (sx - from[0]) * i / n, from[1] + (sy - from[1]) * i / n));
+    if (id) setOwner(id, tool === 'brush' ? brushC : null);
   }
-  sel = id; form = null; panelView = null; refresh();
+  lastPaint = [sx, sy];
+}
+function setOwner(id, cid) {
+  if ((scen.owners[id] || null) === (cid || null)) return;
+  if (!strokeOpen) { snap(); strokeOpen = true; }
+  if (cid) scen.owners[id] = cid; else delete scen.owners[id];
+  strokeChanged = true; ownersVer++; draw();
+}
+function endStroke() {
+  clearTimeout(strokeTimer); lastPaint = null;
+  if (!strokeOpen) return;
+  strokeOpen = false;
+  if (strokeChanged) { strokeChanged = false; save(); refresh(); }
+}
+// заливка: вся связная (по соседству) область провинций того же владельца, что у кликнутой
+function fillFrom(id) {
+  if (!country(brushC)) return;
+  const own = scen.owners[id] || null; if (own === brushC) return;
+  const seen = new Set([id]), st = [id];
+  while (st.length) { const q = st.pop(); for (const n of P[q].nb) if (P[n] && !seen.has(n) && (scen.owners[n] || null) === own) { seen.add(n); st.push(n); } }
+  snap(); for (const q of seen) scen.owners[q] = brushC; save(); refresh();
+}
+// рамка: провинции, чей центр подписи внутри прямоугольника
+function finishBox(e) {
+  const b = boxSel; boxSel = null;
+  if (Math.abs(b.x1 - b.x0) + Math.abs(b.y1 - b.y0) < 6) { clickMap(...toMap(b.x0, b.y0), e); return; } // это был Ctrl+клик
+  const [ax, ay] = toMap(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1)), [bx, by] = toMap(Math.max(b.x0, b.x1), Math.max(b.y0, b.y1));
+  for (const p of D.provinces) if (p.lx >= ax && p.lx <= bx && p.ly >= ay && p.ly <= by) multi.add(p.id);
+  sel = null; form = null; panelView = null; refresh();
+}
+function clickMap(mx, my, e) {
+  const id = pick(mx, my);
+  if (mode === 'edit' && tool === 'fill') { if (id) fillFrom(id); return; }
+  if (mode === 'edit' && e && (e.ctrlKey || e.metaKey)) {
+    if (!id) return;
+    if (sel && !multi.size) multi.add(sel);
+    if (multi.has(id)) multi.delete(id); else multi.add(id);
+    sel = null; form = null; panelView = null; refresh(); return;
+  }
+  multi.clear(); sel = id; form = null; panelView = null; refresh();
 }
 $('zin').onclick = () => zoomAt(1.5, W / 2, H / 2);
 $('zout').onclick = () => zoomAt(1 / 1.5, W / 2, H / 2);
@@ -446,7 +537,11 @@ $('zfit').onclick = () => { fit(); draw(); };
 addEventListener('keydown', e => {
   const typing = e.target.closest && e.target.closest('input,textarea,select');
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && mode === 'edit' && !typing) { e.preventDefault(); doUndo(); }
-  if (e.key === 'Escape' && paint) { paint = null; refresh(); }
+  if (mode === 'edit' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const t = {b: 'brush', 'и': 'brush', e: 'eraser', 'у': 'eraser', f: 'fill', 'а': 'fill'}[e.key.toLowerCase()];
+    if (t) { e.preventDefault(); setTool(tool === t ? null : t); }
+  }
+  if (e.key === 'Escape' && (tool || multi.size || boxSel)) { boxSel = null; multi.clear(); setTool(null); }
 });
 const ro = new ResizeObserver(resize); ro.observe(wrap);
 
@@ -454,12 +549,65 @@ const ro = new ResizeObserver(resize); ro.observe(wrap);
 $('tGame').onclick = () => setMode('game');
 $('tEdit').onclick = () => setMode('edit');
 function setMode(m) {
-  mode = m; paint = null; form = null; panelView = null;
+  endStroke(); mode = m; tool = null; multi.clear(); form = null; panelView = null;
   if (m === 'game' && (layer === 'id' || layer === 'nb')) layer = 'pol';
   $('tGame').classList.toggle('on', m === 'game'); $('tEdit').classList.toggle('on', m === 'edit');
   refresh();
 }
 $('layers').onclick = e => { const b = e.target.closest('[data-layer]'); if (b) { layer = b.dataset.layer; refresh(); } };
+
+// ---------- панель инструментов редактора ----------
+const ICON = {
+  brush: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20.7 3.3a1 1 0 0 0-1.4 0L10 12.6l1.4 1.4 9.3-9.3a1 1 0 0 0 0-1.4zM8.6 14c-1.9 0-3.4 1.5-3.4 3.4 0 1.1-.9 2-2.2 2.1.9 1.2 2.4 1.9 4 1.9 2.9 0 5.2-2.3 5.2-5.2L8.6 14z" fill="currentColor"/></svg>',
+  eraser: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15.1 3.6a2 2 0 0 1 2.8 0l3.5 3.5a2 2 0 0 1 0 2.8L12 19.3h7v2H8.6l-5-5a2 2 0 0 1 0-2.8L15.1 3.6zM5 15.1l3.6 3.6h2.8l1.6-1.6-5.4-5.4L5 15.1z" fill="currentColor"/></svg>',
+  fill: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M16.6 9.3 8.1.8 6.7 2.2l2.4 2.4-5.2 5.2a1.5 1.5 0 0 0 0 2.1l5.5 5.5a1.5 1.5 0 0 0 2.1 0l5.1-5.1a1.5 1.5 0 0 0 0-2.1zM5.2 10.8 10.5 5.5l5.3 5.3H5.2zM19 12.5s-2 2.2-2 3.5a2 2 0 0 0 4 0c0-1.3-2-3.5-2-3.5zM2 20h20v4H2z" fill="currentColor"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12.5 8c-2.6 0-5 1-6.9 2.6L2 7v9h9l-3.6-3.6A8 8 0 0 1 20.1 16l2.4-.8A10.5 10.5 0 0 0 12.5 8z" fill="currentColor"/></svg>',
+};
+function setTool(t) {
+  endStroke(); tool = t;
+  if (t && t !== 'eraser' && !country(brushC)) { const o = sel && ownerOf(sel); brushC = o ? o.id : null; }
+  refresh();
+}
+function toolbar() {
+  const b = (t, name, key) => `<button data-tool="${t}" class="${tool === t ? 'on' : ''}" aria-pressed="${tool === t}" title="${name} (${key})">${ICON[t]}<span>${name}</span><kbd>${key}</kbd></button>`;
+  const c = country(brushC);
+  const opts = scen.countries.slice().sort((x, y) => x.name.localeCompare(y.name, 'ru'))
+    .map(x => `<option value="${esc(x.id)}" ${x.id === brushC ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  return `${b('brush', 'Кисть', 'B')}${b('eraser', 'Ластик', 'E')}${b('fill', 'Заливка', 'F')}
+    <span class="plate">${c ? flagImg(c) + `<b>${esc(c.name)}</b>` : '<span class="fl"></span><b class="mut">Страна не выбрана</b>'}</span>
+    <select id="brushSel" aria-label="Страна для кисти и заливки"><option value="">— страна —</option>${opts}</select>
+    <button data-tool="undo" title="Отменить шаг (Ctrl+Z)" ${undo.length ? '' : 'disabled'}>${ICON.undo}</button>`;
+}
+$('tools').addEventListener('click', e => {
+  const b = e.target.closest('[data-tool]'); if (!b || b.disabled) return;
+  if (b.dataset.tool === 'undo') doUndo(); else setTool(tool === b.dataset.tool ? null : b.dataset.tool);
+});
+$('tools').addEventListener('change', e => { if (e.target.id === 'brushSel') { brushC = e.target.value || null; if (brushC && !tool) tool = 'brush'; refresh(); } });
+
+// новое государство: сразу забирает провинции и включает кисть; название и флаг меняются в открытой форме
+function newStateFrom(ids) {
+  snap();
+  let n = 1; while (scen.countries.some(c => c.name === 'Новое государство ' + n)) n++;
+  const name = 'Новое государство ' + n, col = randColor(), id = newId('НОВ');
+  scen.countries.push({id, name, color: col, flag: {type: 'h', colors: [col, '#ffffff', '#222222']}});
+  for (const q of ids) scen.owners[q] = id;
+  save(); multi.clear(); brushC = id; tool = 'brush'; form = clone(country(id)); refresh();
+  const f = $('fName'); if (f) { f.focus(); f.select(); }
+}
+const kmArea = a => `${Math.round(a * 40.6).toLocaleString('ru-RU')} км²`;
+function multiPanel() {
+  const ids = [...multi].filter(i => P[i]), area = ids.reduce((s, i) => s + P[i].area, 0);
+  const owners = {};
+  for (const i of ids) { const c = ownerOf(i); const k = c ? c.name : 'Ничья земля'; owners[k] = (owners[k] || 0) + 1; }
+  return `<button class="back" data-act="unselect">← Снять выделение</button>
+    <h2>Выделено: ${provWord(ids.length)}</h2>
+    <dl class="facts"><dt>Площадь</dt><dd>${kmArea(area)}</dd>
+      <dt>Владельцы</dt><dd style="display:block">${Object.entries(owners).map(([k, v]) => `${esc(k)} · ${v}`).join('<br>')}</dd></dl>
+    <button class="btn main" data-act="split">Отделить в новое государство</button>
+    ${country(brushC) ? `<button class="btn" data-act="giveSel">Отдать государству «${esc(country(brushC).name)}»</button>` : ''}
+    <button class="btn warn" data-act="freeSel">Освободить выделенные</button>
+    <p class="note">Ctrl+клик добавляет или убирает провинцию, Ctrl или Shift + протянуть мышью — выделение рамкой. Esc снимает выделение.</p>`;
+}
 
 // ---------- панель ----------
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
@@ -475,15 +623,17 @@ function refresh() {
   if (me && !country(me)) me = null;
   $('title').textContent = scen.name || 'Без названия'; $('date').textContent = scen.date || '';
   $('me').innerHTML = me ? `Вы играете за ${flagImg(country(me))}<b>${esc(country(me).name)}</b>` : (mode === 'game' ? 'Страна не выбрана' : '');
-  wrap.classList.toggle('paint', !!paint);
-  const pc = paint && country(paint), bn = $('banner');
+  if (brushC && !country(brushC)) brushC = null;
+  wrap.classList.toggle('brush', mode === 'edit' && tool === 'brush'); wrap.classList.toggle('eraser', mode === 'edit' && tool === 'eraser');
+  wrap.classList.toggle('fill', mode === 'edit' && tool === 'fill');
+  $('tools').innerHTML = mode === 'edit' ? toolbar() : '';
+  const pc = null, bn = $('banner');
   bn.classList.toggle('on', !!pc);
-  bn.innerHTML = pc ? `${flagImg(pc)}<span>Провинции для «<b>${esc(pc.name)}</b>»: нажимайте на карту</span><button class="btn sm" id="bUndo">Отменить</button><button class="btn sm gold" id="bDone">Готово</button>` : '';
-  if (pc) { $('bDone').onclick = () => { paint = null; refresh(); }; $('bUndo').onclick = doUndo; }
+  bn.innerHTML = '';
   const L = [['pol', 'Политическая'], ['ter', 'Рельеф']];
   if (mode === 'edit') L.push(['nb', 'Соседи'], ['id', 'Карта ID']);
   $('layers').innerHTML = L.map(([k, n]) => `<button data-layer="${k}" class="${layer === k ? 'on' : ''}">${n}</button>`).join('');
-  side.innerHTML = panelView === 'migr' ? migrPanel() : mode === 'game' ? gamePanel() : editPanel();
+  side.innerHTML = panelView === 'migr' ? migrPanel() : mode === 'game' ? gamePanel() : multi.size && !form ? multiPanel() : editPanel();
   bindPanel(); draw();
 }
 
@@ -492,7 +642,8 @@ function gamePanel() {
     const p = P[sel], c = ownerOf(sel);
     return `<button class="back" data-act="home">← Все государства</button>
       <h2>${esc(p.name)}</h2>
-      <dl class="facts"><dt>Владелец</dt><dd>${c ? flagImg(c) + esc(c.name) : 'Ничья земля'}</dd></dl>
+      <dl class="facts"><dt>Владелец</dt><dd>${c ? flagImg(c) + esc(c.name) : 'Ничья земля'}</dd>
+        ${c ? `<dt>Провинций</dt><dd>${provsOf(c.id).length}</dd><dt>Площадь страны</dt><dd>${kmArea(areaOf(c.id))}</dd>` : ''}</dl>
       <h3>Соседние провинции</h3><div class="chips">${nbChips(sel)}</div>
       ${c ? `<button class="btn main ${me === c.id ? 'gold' : ''}" data-play="${esc(c.id)}">${me === c.id ? 'Вы играете за это государство' : 'Играть за «' + esc(c.name) + '»'}</button>` : ''}`;
   }
@@ -512,9 +663,9 @@ function editPanel() {
       <dl class="facts"><dt>Провинция</dt><dd>№ ${p.id}</dd>
         <dt>Цвет на карте ID</dt><dd><span class="sw" style="background:rgb(${p.rgb})"></span><span class="idsw">${p.rgb.join(', ')}</span></dd>
         <dt>Владелец</dt><dd>${c ? flagImg(c) + esc(c.name) : 'Ничья земля'}</dd></dl>
-      ${c ? `<button class="btn main" data-paint="${esc(c.id)}">Добавить провинции</button>
-             <div class="row2"><button class="btn" data-editc="${esc(c.id)}">Изменить государство</button><button class="btn warn" data-act="free">Освободить провинцию</button></div>`
-          : `<button class="btn main" data-act="new">Создать государство здесь</button>`}
+      ${c ? `<button class="btn main" data-paint="${esc(c.id)}">Кисть: добавить провинции «${esc(c.name)}»</button>
+             <div class="row2"><button class="btn" data-editc="${esc(c.id)}">Изменить государство</button><button class="btn warn" data-act="free">Освободить провинцию</button></div>` : ''}
+      <button class="btn ${c ? '' : 'main'}" data-act="newHere">Создать новое государство отсюда</button>
       ${others.length ? `<label for="give">Отдать провинцию государству</label><select id="give"><option value="">— выберите —</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` : ''}
       <h3>Соседние провинции</h3><div class="chips">${nbChips(sel)}</div>`;
   }
@@ -525,7 +676,7 @@ function editPanel() {
     <div class="row2"><button class="btn warn" data-act="clear">Очистить карту</button><button class="btn" data-act="io">Экспорт и импорт</button></div>
     <button class="btn" data-act="undo" ${undo.length ? '' : 'disabled'}>Отменить шаг</button>
     <h3>Государства · ${scen.countries.length}</h3>
-    <p class="hint">Чтобы создать государство, нажмите на свободную провинцию на карте. Нажмите на государство в списке, чтобы изменить его.</p>
+    <p class="hint">Инструменты над картой: кисть (B) отдаёт выбранной стране провинции под курсором при простом движении мыши, ластик (E) освобождает их, заливка (F) по клику отдаёт всю связную область того же владельца. С кистью и ластиком карта двигается правой или средней кнопкой мыши, на сенсорном экране — двумя пальцами. Esc выключает инструмент. Ctrl+клик или Ctrl/Shift + рамка выделяют несколько провинций. Нажмите на государство в списке, чтобы изменить его.</p>
     ${countryList('data-editc')}
     <p class="note">Игрок видит нейтральную карту рельефа с цветами государств поверх неё. Клики считываются по служебной карте ID, где у каждой провинции свой уникальный цвет; посмотреть её можно кнопкой «Карта ID» над картой. Сейчас провинций ${D.provinces.length}. Провинции — по административному делению Natural Earth, разрезанные по границам 1914, 1936 и 1939 годов. Источник исторических границ: historical-basemaps (GPL-3.0), с правками. Слой «Соседи» показывает, какие провинции считаются соседними. Версия карты: ${MAPV}.</p>`;
 }
@@ -553,6 +704,7 @@ function formPanel() {
   const f = form, fl = f.flag, isImg = fl.type === 'img';
   return `<button class="back" data-act="cancel">← Отмена</button>
     <h2>${f.id ? 'Государство' : 'Новое государство'}</h2>
+    ${f.id ? `<dl class="facts"><dt>Провинций</dt><dd>${provsOf(f.id).length}</dd><dt>Площадь</dt><dd>${kmArea(areaOf(f.id))}</dd></dl>` : ''}
     <label for="fName">Название</label><input type="text" id="fName" value="${esc(f.name)}" placeholder="Например, Королевство Север" maxlength="60">
     <label for="fColor">Цвет на карте</label><div class="cols"><input type="color" id="fColor" value="${esc(f.color)}"></div>
     <label for="fType">Флаг</label><select id="fType">${Object.entries(FLAG_TYPES).map(([k, n]) => `<option value="${k}" ${fl.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -617,13 +769,18 @@ side.addEventListener('click', e => {
   if (d.sel) { sel = +d.sel; refresh(); }
   else if (d.cty) { sel = provsOf(d.cty)[0] || null; refresh(); }
   else if (d.play) { me = d.play; try { localStorage.setItem(KEYME, me); } catch (e) {} refresh(); }
-  else if (d.paint) { paint = d.paint; form = null; refresh(); }
+  else if (d.paint) { brushC = d.paint; tool = 'brush'; refresh(); }
   else if (d.editc) { form = clone(country(d.editc)); refresh(); }
   else if (d.act) act(d.act, b);
 });
 
 function act(a, b) {
   if (a === 'home') { sel = null; panelView = null; refresh(); }
+  else if (a === 'newHere') { if (sel) newStateFrom([sel]); }
+  else if (a === 'split') newStateFrom([...multi].filter(i => P[i]));
+  else if (a === 'unselect') { multi.clear(); refresh(); }
+  else if (a === 'giveSel') { snap(); for (const i of multi) scen.owners[i] = brushC; multi.clear(); save(); refresh(); }
+  else if (a === 'freeSel') { snap(); for (const i of multi) delete scen.owners[i]; multi.clear(); save(); refresh(); }
   else if (a === 'migr') { panelView = 'migr'; sel = null; refresh(); }
   else if (a === 'migrOk') { migReport = null; panelView = null; refresh(); }
   else if (a === 'msgOk') { loadMsg = ''; refresh(); }
@@ -639,7 +796,7 @@ function act(a, b) {
     snap();
     const data = {name, color: form.color, flag: form.flag};
     if (form.id) Object.assign(country(form.id), data);
-    else { const id = newId(name); scen.countries.push({id, ...data}); if (form.origin) scen.owners[form.origin] = id; paint = id; }
+    else { const id = newId(name); scen.countries.push({id, ...data}); if (form.origin) scen.owners[form.origin] = id; brushC = id; tool = 'brush'; }
     save(); form = null; refresh();
   }
   else if (a === 'delC') confirm2(b, 'del', () => {

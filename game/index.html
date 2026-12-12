@@ -34,8 +34,8 @@ h1{font:400 24px/1.05 "Russo One",sans-serif;margin:0}
 #fade .fl{width:180px;height:120px;border-radius:4px;box-shadow:0 0 0 1px #fff3}
 #fade b{font:400 34px/1.15 "Russo One",sans-serif;color:#fff;text-align:center;padding:0 20px}
 #fade > *{opacity:0;transition:opacity .2s ease}#fade.title > *{opacity:1}
-header,#cpanel,.layers,.zoom,.tools,#zoomInfo,#legend,#banner,#cv{transition:opacity .3s ease}
-body.uiHide header,body.uiHide #cpanel,body.uiHide .layers,body.uiHide .zoom,body.uiHide .tools,body.uiHide #zoomInfo,body.uiHide #legend,body.uiHide #banner,body.uiHide #cv,body.uiHide #tip,body.uiHide #clock{opacity:0}
+header,#hud,#pickBar,#cpanel,.layers,.zoom,.tools,#zoomInfo,#legend,#banner,#cv{transition:opacity .3s ease}
+body.uiHide #hud,body.uiHide #pickBar,body.uiHide header,body.uiHide #cpanel,body.uiHide .layers,body.uiHide .zoom,body.uiHide .tools,body.uiHide #zoomInfo,body.uiHide #legend,body.uiHide #banner,body.uiHide #cv,body.uiHide #tip,body.uiHide #clock{opacity:0}
 @media (prefers-reduced-motion:reduce){#fade,#fade > *,header,#cpanel,.layers,.zoom,.tools,#zoomInfo,#banner,#cv{transition:none}}
 .fl{width:30px;height:20px;border-radius:2px;box-shadow:0 0 0 1px #0008;flex:none;display:inline-block;background:#555;object-fit:cover}
 .fl.big{width:60px;height:40px}.fl.huge{width:96px;height:64px;border-radius:3px}
@@ -199,10 +199,69 @@ input[type=color]:disabled{opacity:.45;cursor:not-allowed}
  .tools,.tools.show,aside,main.sideOff aside,#cpanel,.hdl,.zoom,#clock .cdate,#clock .cdate small{transition:none}#apPop.on,#toast.on{animation:none}
  #wrap::after,button{transition:none}button:not(:disabled):active{transform:none}
 }
+
+/* ---------- шаг 17: экраны (главное меню, выбор страны, игра, редактор), верхняя полоса, меню игры ---------- */
+body:not(.scr-edit) header{display:none}body:not(.scr-edit){grid-template-rows:minmax(0,1fr)}
+body:not(.scr-edit) .layers,body:not(.scr-edit) .zoom{display:none}
+#hud{position:absolute;inset-inline:0;top:0;height:52px;display:none;align-items:center;gap:6px;padding:0 8px;background:linear-gradient(#07100cf0,#08120dd9);border-bottom:1px solid #000;box-shadow:0 2px 12px #0008;z-index:4}
+body.scr-game #hud{display:flex}
+.hme{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);cursor:pointer;padding:4px 10px 4px 4px;border-radius:8px;min-height:44px}
+.hme:hover,.hbtn:hover{background:#ffffff14}.hme .fl{width:54px;height:36px;border-radius:3px}
+.hme b{font:400 18px "Russo One",sans-serif;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.hstats{display:flex;gap:2px;margin-inline-start:6px}
+.hst{position:relative;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;font:700 15px "PT Sans",sans-serif;color:var(--ink);white-space:nowrap;cursor:default;min-height:40px;border:0;background:none}
+.hst svg{width:20px;height:20px;color:var(--gold);flex:none}.hst.stub span{color:var(--mut)}
+.hst:hover,.hst:focus-visible{background:#ffffff14;outline:none}
+.hst .htip,.hbtn .htip{position:absolute;top:calc(100% + 6px);inset-inline-start:0;background:#0b130ff7;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:400 14px/1.4 "PT Sans",sans-serif;color:var(--ink);white-space:normal;width:260px;box-shadow:0 6px 20px #000a;display:none;z-index:6;pointer-events:none}
+.hst .htip b{display:block;font:400 14px "Russo One",sans-serif;margin-bottom:2px}
+.hst:hover .htip,.hst:focus-visible .htip{display:block;animation:popIn .12s ease-out}
+.hsp{flex:1}
+.hbtn{position:relative;display:flex;align-items:center;gap:8px;border:0;background:none;color:var(--ink);font:700 15px "PT Sans",sans-serif;padding:6px 12px;border-radius:8px;cursor:pointer;min-height:40px;white-space:nowrap}
+.hbtn svg{width:20px;height:20px}.hbtn[aria-expanded=true]{background:var(--panel2)}
+.hbtn:focus-visible,.hme:focus-visible,.mm-btn:focus-visible,.gm-btn:focus-visible,#modesPop button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.hgear{padding:6px 10px}.hgear svg{width:22px;height:22px}
+.hmodes{position:relative}
+#modesPop{position:absolute;top:calc(100% + 8px);inset-inline-start:0;min-width:230px;background:#0b130ff7;border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 8px 28px #000b;display:none;z-index:6}
+#modesPop.on{display:block;animation:popIn .15s ease-out}
+#modesPop button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:var(--ink);font:700 15px "PT Sans",sans-serif;padding:8px 10px;border-radius:7px;cursor:pointer;text-align:start;min-height:40px}
+#modesPop button:hover{background:#ffffff14}#modesPop button.on{background:var(--panel2);box-shadow:inset 3px 0 0 var(--gold)}
+#modesPop svg{width:20px;height:20px;color:var(--gold);flex:none}#modesPop kbd{margin-inline-start:auto;font:12px ui-monospace,monospace;color:var(--mut);border:1px solid #3a4c42;border-radius:4px;padding:0 5px}
+#hud #clock{position:static;display:flex;box-shadow:none;border:1px solid #ffffff12;background:#00000040;z-index:auto}
+#alerts{position:absolute;inset-inline-start:8px;top:60px;display:flex;gap:6px;z-index:3}#alerts:empty{display:none}
+#pickBar{position:absolute;inset-inline:0;top:0;height:52px;display:none;align-items:center;gap:14px;padding:0 10px;background:#07100ce6;border-bottom:1px solid #000;z-index:4;font:400 17px "Russo One",sans-serif}
+body.scr-pick #pickBar{display:flex}#pickBar .hint{font:15px "PT Sans",sans-serif;margin:0}
+body.scr-menu #cpanel,body.scr-menu #cpHdl,body.scr-menu #legend,body.scr-menu #zoomInfo{display:none}
+.ovl{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .15s ease,visibility 0s linear .15s}
+.ovl.on{opacity:1;visibility:visible;transition:opacity .15s ease}
+#gmenu{background:#000a}#mmenu{background:radial-gradient(ellipse at center,#05100ca8,#020604ee)}
+.mm-in{width:min(440px,calc(100% - 32px));text-align:center;display:flex;flex-direction:column;gap:10px}
+.mm-in h1{font:400 clamp(34px,6vw,58px)/1.05 "Russo One",sans-serif;color:#fff;margin:0;text-shadow:0 4px 30px #000}
+.mm-in .sub{color:var(--mut);margin:0 0 18px;letter-spacing:.14em;text-transform:uppercase;font-size:13px}
+.mm-btn,.gm-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:1px solid var(--line);background:#0e1813f0;color:var(--ink);font:400 17px "Russo One",sans-serif;padding:12px 16px;border-radius:10px;cursor:pointer;min-height:50px;transition:background-color .12s,border-color .12s}
+.mm-btn:hover,.gm-btn:hover{background:var(--panel2);border-color:#4a5c52}.mm-btn.main,.gm-btn.main{background:var(--acc);border-color:var(--acc);color:#fff}.mm-btn.main:hover,.gm-btn.main:hover{background:#e65b49}
+.gm-btn.warn{color:#ff9b8c}.gm-btn:disabled,.mm-btn:disabled{opacity:.45;cursor:default}
+.mm-panel{background:#0b130ff2;border:1px solid var(--line);border-radius:14px;padding:16px;text-align:start;box-shadow:0 10px 40px #000c}
+.mm-panel h2,.gm-box h2{font:400 22px/1.15 "Russo One",sans-serif;margin:0 0 10px}
+.gm-box{width:min(460px,calc(100% - 32px));max-height:calc(100% - 40px);overflow:auto;background:#0b130ff7;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 12px 48px #000d;display:flex;flex-direction:column;gap:10px;transform:scale(.97);transition:transform .15s ease}
+.ovl.on .gm-box{transform:none}
+.gm-head{display:flex;align-items:center;gap:14px;padding-bottom:12px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.gm-head .fl{width:72px;height:48px;border-radius:3px}.gm-head h2{margin:0}.gm-head small{display:block;color:var(--mut);font:15px "PT Sans",sans-serif;margin-top:2px}
+.gm-box h3{font:400 15px "Russo One",sans-serif;margin:8px 0 2px}.gm-box label.ck{display:flex;align-items:center;gap:10px;padding:5px 2px;cursor:pointer;font-size:15px}
+.gm-box label.ck input{width:18px;height:18px;accent-color:var(--gold);flex:none}
+.slots{display:flex;flex-direction:column;gap:6px;max-height:44vh;overflow:auto}
+.slot{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;border:1px solid var(--line);background:#0e1813;border-radius:10px;padding:8px 10px;color:var(--ink);text-align:start;font:inherit;cursor:pointer;width:100%}
+.slot:hover,.slot.on{border-color:var(--gold)}.slot b{display:block;font:400 15px "Russo One",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot small{display:block;color:var(--mut);font-size:13px}.slot .del{border:0;background:none;color:var(--mut);font:20px/1 "PT Sans",sans-serif;width:36px;height:36px;border-radius:8px;cursor:pointer}.slot .del:hover{background:#ffffff14;color:#ff9b8c}
+.slot .del.ask{width:auto;padding:0 10px;font:700 13px "PT Sans",sans-serif;color:#fff;background:#8a2a20}
+.gm-row{display:flex;gap:8px}.gm-row > *{flex:1}
+.gm-msg{min-height:1.4em;color:var(--gold);font-size:14px;margin:0}
+.scen-list .gm-btn{justify-content:flex-start;text-align:start;font-size:16px}.scen-list .gm-btn small{display:block;font:14px "PT Sans",sans-serif;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.ovl,.ovl.on,.gm-box,.mm-btn,.gm-btn{transition:none}#modesPop.on,.hst:hover .htip{animation:none}}
 </style>
 </head>
-<body>
+<body class="scr-menu">
 <header>
+  <button id="toMenu" class="credbtn" title="В главное меню">← В главное меню</button>
   <h1 id="title">Европа 1936</h1>
   <span class="date" id="date">1 января 1936</span>
   <div class="tabs">
@@ -241,14 +300,21 @@ input[type=color]:disabled{opacity:.45;cursor:not-allowed}
     <div id="pickPop" role="dialog" aria-label="Страна для инструментов"></div>
     <div id="cpanel" role="dialog" aria-label="Государство"></div>
     <button id="cpHdl" class="hdl" aria-controls="cpanel"></button>
-    <div id="clock" role="group" aria-label="Игровое время">
-      <div class="cdate" id="cDate" aria-live="off"><span id="cDateT"></span><small>ПАУЗА</small></div>
-      <button class="cpause" id="cPause"></button>
-      <div class="speeds" id="cSpeeds" role="radiogroup" aria-label="Скорость"></div>
-      <span class="cpend" id="cPend" aria-live="polite"></span>
-      <button class="cgear" id="cGear" aria-haspopup="dialog" aria-expanded="false" aria-controls="apPop" title="Настройки автопаузы" aria-label="Настройки автопаузы"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    <div id="hud" role="toolbar" aria-label="Моя страна и время">
+      <button id="hudMe" class="hme" title="Моя страна" aria-label="Открыть панель своей страны"></button>
+      <div class="hstats" id="hudStats"></div>
+      <div class="hmodes"><button id="modesBtn" class="hbtn" aria-haspopup="menu" aria-expanded="false" aria-controls="modesPop" title="Режимы карты (F1–F4, Q/W/E/R)"></button><div id="modesPop" role="menu" aria-label="Режимы карты"></div></div>
+      <span class="hsp"></span>
+      <div id="clock" role="group" aria-label="Игровое время">
+        <div class="cdate" id="cDate" aria-live="off"><span id="cDateT"></span><small>ПАУЗА</small></div>
+        <button class="cpause" id="cPause"></button>
+        <div class="speeds" id="cSpeeds" role="radiogroup" aria-label="Скорость"></div>
+        <span class="cpend" id="cPend" aria-live="polite"></span>
+      </div>
+      <button id="menuBtn" class="hbtn hgear" aria-haspopup="dialog" title="Меню игры (Esc)" aria-label="Меню игры"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
     </div>
-    <div id="apPop" role="dialog" aria-label="Настройки автопаузы"></div>
+    <div id="alerts" aria-live="polite"></div>
+    <div id="pickBar"><button id="pickBack" class="hbtn">← Назад</button><span id="pickText"></span></div>
     <div id="toast" role="status" aria-live="polite"></div>
     <div id="zoomInfo" aria-hidden="true"></div>
     <div id="legend" role="note" aria-label="Легенда"></div>
@@ -263,6 +329,8 @@ input[type=color]:disabled{opacity:.45;cursor:not-allowed}
   <button id="sideHdl" class="hdl" aria-controls="side"></button>
 </main>
 <div id="fade" aria-live="polite"></div>
+<div id="mmenu" class="ovl" aria-label="Главное меню"><div class="mm-in" id="mmIn"></div></div>
+<div id="gmenu" class="ovl" role="dialog" aria-modal="true" aria-labelledby="gmTitle"><div class="gm-box" id="gmBox"></div></div>
 <script src="map_data.js"></script>
 <script src="map_migrations.js"></script>
 <script src="migrate.js"></script>
@@ -505,7 +573,8 @@ if (validScen(scen)) {
 }
 if (!validScen(scen)) { scen = clone(D.scenario); scen.mapVersion = MAPV; }
 normCountries(scen); fillProv(scen);
-let me = null; try { me = localStorage.getItem(KEYME); } catch (e) {}
+let me = null;   // страна игрока; партия начинается только из главного меню (шаг 17)
+let edScen = scen;   // сценарий редактора (в localStorage); в игре scen — копия выбранного сценария
 
 // ---------- игровое время (game/time.js) ----------
 // Состояние партии (gstate) — отдельно от сценария: создаётся при выборе страны, стартует на паузе с даты
@@ -535,7 +604,7 @@ const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="curr
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg>';
 function updateClock(full) {
   const el = $('clock'), on = mode === 'game' && !!gstate && !!me;
-  el.classList.toggle('on', on); if (!on) { $('apPop').classList.remove('on'); return; }
+  el.classList.toggle('on', on); if (!on) return;
   const txt = GT.formatDate(gstate.time);
   if (txt !== clockShown) { $('cDateT').textContent = txt; clockShown = txt; }
   const now = performance.now();
@@ -572,23 +641,15 @@ function autoPause(reason, message) {
   clock.pause(); updateClock(true);
   const r = AP_REASONS.find(x => x.id === reason), t = $('toast');
   t.innerHTML = `<b>Автопауза: ${esc(r ? r.name : reason)}</b>${esc(message || '')}`;
-  t.style.top = ($('clock').offsetTop + $('clock').offsetHeight + 8) + 'px'; t.classList.add('on');
+  t.style.top = ($('hud').offsetHeight + 8) + 'px'; t.classList.add('on');
   clearTimeout(toastT); toastT = setTimeout(hideToast, 6000);
   return true;
 }
 function apHTML() {
   return `<h3>Автопауза</h3>${AP_REASONS.map(r => `<label><input type="checkbox" data-ap="${r.id}" ${AP[r.id] ? 'checked' : ''}><span>${esc(r.name)}${r.note ? ` <small class="hint">(${esc(r.note)})</small>` : ''}</span></label>`).join('')}
-    <p class="hint">Игра сама ставит паузу и показывает причину. Причины «война» и «столица» заработают вместе с этими механиками.</p>`;
+    <p class="hint">Игра сама ставит паузу и показывает причину. Причины «война» и «столица» заработают вместе с этими механиками.</p>`.replace(/<label>/g, '<label class="ck">');
 }
-function toggleAp(open) {
-  const p = $('apPop'), g = $('cGear'); open = open === undefined ? !p.classList.contains('on') : open;
-  if (open) { p.innerHTML = apHTML(); p.style.top = ($('clock').offsetTop + $('clock').offsetHeight + 8) + 'px'; }
-  p.classList.toggle('on', open); g.setAttribute('aria-expanded', String(open));
-  if (open) { const f = p.querySelector('input'); if (f) f.focus(); }
-}
-$('cGear').onclick = e => { e.stopPropagation(); toggleAp(); };
-$('apPop').onchange = e => { const i = e.target.closest('[data-ap]'); if (!i) return; AP[i.dataset.ap] = i.checked; try { localStorage.setItem(KEYAP, JSON.stringify(AP)); } catch (err) {} };
-document.addEventListener('pointerdown', e => { if ($('apPop').classList.contains('on') && !e.target.closest('#apPop,#cGear')) toggleAp(false); });
+$('gmenu').addEventListener('change', e => { const i = e.target.closest('[data-ap]'); if (!i) return; AP[i.dataset.ap] = i.checked; try { localStorage.setItem(KEYAP, JSON.stringify(AP)); } catch (err) {} });
 
 // подписчики-заглушки: раз в месяц — дата в консоль и автопауза «Начало месяца» (по умолчанию выключена)
 bus.onMonth(st => { console.log('[время] ' + GT.formatDay(st.time)); autoPause('month', GT.formatDay(st.time)); });
@@ -702,7 +763,7 @@ let W = 0, H = 0, dpr = 1, k0 = 1, cam = {x: VX + VW / 2, y: VY + VH / 2, k: 1};
 // Нужна, чтобы «вся карта» помещалась между панелями, а подписи не уходили под кнопки.
 function uiRects() {
   const w = wrap.getBoundingClientRect(), out = [];
-  for (const el of wrap.querySelectorAll('.layers,.tools,.zoom,#banner,#pickPop,#clock')) {
+  for (const el of wrap.querySelectorAll('.layers,.tools,.zoom,#banner,#pickPop,#hud,#pickBar')) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el); if (!r.width || !r.height || cs.display === 'none' || (el.classList.contains('tools') && !el.classList.contains('show'))) continue;
     out.push({x0: r.left - w.left, y0: r.top - w.top, x1: r.right - w.left, y1: r.bottom - w.top});
   }
@@ -1555,12 +1616,12 @@ $('zin').onclick = () => zoomAt(1.5, W / 2, H / 2);
 $('zout').onclick = () => zoomAt(1 / 1.5, W / 2, H / 2);
 $('zfit').onclick = () => { fit(); draw(); };
 $('credBtn').onclick = () => $('credits').showModal();
-addEventListener('keyup', e => { if (e.code === 'Space' && mode === 'game' && gstate && me && !(e.target.closest && e.target.closest('input,textarea,select'))) e.preventDefault(); });
+addEventListener('keyup', e => { if (e.code === 'Space' && mode === 'game' && gstate && me && !gmOpen && !(e.target.closest && e.target.closest('input,textarea,select'))) e.preventDefault(); });
 addEventListener('keydown', e => {
   if ($('credits').open) return;   // Esc закроет окно «Авторы и источники» само
-  if (e.key === 'Escape' && $('apPop').classList.contains('on')) { toggleAp(false); $('cGear').focus(); return; }
+  if (screenKeys(e)) return;   // главное меню, меню игры, режимы карты (шаг 17)
   // время: пробел — пауза, 1–5 — скорость, +/− — быстрее/медленнее (только в игре, когда страна выбрана)
-  if (mode === 'game' && gstate && me && !busy && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.closest && e.target.closest('input,textarea,select'))) {
+  if (mode === 'game' && gstate && me && !busy && !gmOpen && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.closest && e.target.closest('input,textarea,select'))) {
     // пробел — всегда пауза (как в HOI4), даже если фокус на кнопке; нажатие кнопки пробелом гасим и в keyup
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setPaused(!gstate.paused); return; }
     if (e.shiftKey && e.code === 'Digit5') { e.preventDefault(); setSpeed(gstate.speed === GT.DEBUG_SPEED ? GT.MAX_SPEED : GT.DEBUG_SPEED); return; }   // скрытая отладочная скорость
@@ -1576,6 +1637,8 @@ addEventListener('keydown', e => {
   }
   if (e.key === 'Escape' && picker && picker.for === 'brush') { picker = null; refresh(); return; }
   if (e.key === 'Escape' && mode === 'game' && selC && !typing) { selC = null; refresh(); return; }
+  if (e.key === 'Escape' && scr === 'game' && !typing) { openGameMenu(); return; }
+  if (e.key === 'Escape' && scr === 'pick' && !typing) { go('menu'); showMain('new'); return; }
   if (e.key === 'Escape' && mode === 'edit' && !typing) exitToScenario();
 });
 const ro = new ResizeObserver(resize); ro.observe(wrap);
@@ -1619,8 +1682,8 @@ $('cpHdl').onclick = () => setFold('cp', !fold.cp);
 applyFold(false);
 
 // ---------- режимы и слои ----------
-$('tGame').onclick = () => setMode('game');
-$('tEdit').onclick = () => setMode('edit');
+$('tGame').onclick = () => startPick(prepScen(scen), true);   // «Игра» в редакторе — сыграть этим сценарием
+$('tEdit').onclick = () => {};
 function setMode(m) {
   if (m !== 'game' && gstate && !gstate.paused) { clock.pause(); stopSim(); }   // в редакторе время не идёт
   hideToast();
@@ -1826,11 +1889,11 @@ function refresh() {
     clearTimeout(cpTimer); cp.classList.remove('closing'); cp.classList.add('on'); cp.innerHTML = countryPanel();
     if (!was) replay(cp, null); else if (cpFor !== selC) replay(cp, 'xf', true);
     cpFor = selC;
-    const l = $('layers'); cp.style.top = (l.offsetTop + l.offsetHeight + 8) + 'px';
+    const l = [$('hud'), $('pickBar'), $('layers')].find(x => x.offsetHeight); cp.style.top = (l ? l.offsetTop + l.offsetHeight + 8 : 12) + 'px';
   } else if (cp.classList.contains('on')) closeAnimated(cp, () => { cp.classList.remove('on'); cp.innerHTML = ''; }, 120);
   wrap.classList.toggle('cp', cpOn); if (cpOn) placeCpHdl();
   if (mode === 'game' && me && (!gstate || gstate.me !== me)) newGame();
-  updateClock(true);
+  updateClock(true); updateHud();
   bindPanel(); bindPicker(); draw();
 }
 
@@ -1852,7 +1915,7 @@ function centerOn(cid) {   // камера на страну: рамка по ц
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function chooseCountry(cid) {
   const c = country(cid); if (!c || busy) return;
-  const apply = () => { me = cid; try { localStorage.setItem(KEYME, me); } catch (e) {} selC = null; tip.style.display = 'none'; centerOn(cid); newGame(); refresh(); };
+  const apply = () => { me = cid; try { localStorage.setItem(KEYME, me); } catch (e) {} selC = null; tip.style.display = 'none'; setScr('game'); centerOn(cid); newGame(); lastSaved = gstate.time; refresh(); updateHud(); };
   if (reducedMotion.matches) { apply(); return; }
   busy = true;
   const fd = $('fade'); fd.innerHTML = `${flagImg(c)}<b>${esc(c.name)}</b>`; fd.classList.remove('out', 'title');
@@ -1912,7 +1975,7 @@ function countryPanel() {
   const c = country(selC); if (!c) return '';
   return `<button class="x" data-act="closeC" aria-label="Закрыть">×</button>
     ${countryInfo(c, true)}
-    ${me === c.id ? '' : `<button class="btn main" data-play="${esc(c.id)}">Выбрать</button>`}`;
+    ${me ? '' : `<button class="btn main" data-play="${esc(c.id)}">Выбрать</button>`}`;
 }
 
 function editPanel() {
@@ -2163,7 +2226,291 @@ function act(a, b) {
   }
 }
 
-resize(); refresh();
+// ---------- шаг 17: экраны игры, верхняя полоса, меню игры, сохранения ----------
+// Экраны: menu — главное меню поверх затемнённой карты; pick — выбор страны в выбранном сценарии; game — партия;
+// edit — редактор (только у него верхний бар с вкладками). В игре scen — копия выбранного сценария,
+// сценарий редактора (edScen) хранится отдельно и в localStorage.
+let scr = 'menu', lastSaved = null, gmOpen = false, gmView = 'main', gmWasPaused = true, mmView = 'main', pickFrom = 'menu', menuScen = null;
+const KEYSET = 'eu1939.settings';
+let SET = {autosave: true};
+try { SET = {...SET, ...JSON.parse(localStorage.getItem(KEYSET) || '{}')}; } catch (e) {}
+const saveSet = () => { try { localStorage.setItem(KEYSET, JSON.stringify(SET)); } catch (e) {} };
+function prepScen(s) { const c = clone(s); if (!Number.isInteger(c.mapVersion)) c.mapVersion = MAPV; adapt(c); normCountries(c); fillProv(c); return c; }
+function setScr(s) {
+  if (scr === 'edit' && s !== 'edit') edScen = scen;
+  if (s !== 'game' && gstate && !gstate.paused) clock.pause();
+  if (s !== 'game') { stopSim(); hideToast(); }
+  scr = s;
+  for (const k of ['menu', 'pick', 'game', 'edit']) document.body.classList.toggle('scr-' + k, k === s);
+  toggleModes(false);
+  if (s === 'edit') { me = null; selC = null; scen = edScen; flagCache.clear(); }
+  setMode(s === 'edit' ? 'edit' : 'game');
+  resize(); fit(); clamp(); draw();   // у экранов разная разметка: карта заново вписывается в свободную область
+}
+function showOvl(el, on) { el.classList.toggle('on', on); el.setAttribute('aria-hidden', String(!on)); }
+function go(s) {   // главное меню
+  if (s !== 'menu') return;
+  if (scr === 'edit') edScen = scen;
+  me = null; selC = null; gstate = null; stopSim();
+  if (!menuScen) menuScen = prepScen(D.scenario);
+  scen = menuScen; layer = 'pol';
+  setScr('menu'); fit(); showOvl($('gmenu'), false); gmOpen = false;
+  showMain('main'); showOvl($('mmenu'), true); refresh();
+}
+function startPick(s, fromEditor) {
+  if (fromEditor) edScen = scen;
+  pickFrom = fromEditor ? 'edit' : 'menu';
+  scen = s; me = null; selC = null; gstate = null; layer = 'pol';
+  showOvl($('mmenu'), false); setScr('pick'); flagCache.clear();
+  $('pickText').innerHTML = `${esc(scen.name || 'Сценарий')}<span class="hint"> · ${esc(scen.date || '')} — выберите страну на карте</span>`;
+  fit(); refresh();
+}
+$('pickBack').onclick = () => { if (pickFrom === 'edit') setScr('edit'); else { go('menu'); showMain('new'); } };
+$('toMenu').onclick = () => go('menu');
+
+// --- главное меню ---
+const mmBtn = (act, text, cls = '') => `<button class="mm-btn ${cls}" data-mm="${act}">${text}</button>`;
+async function showMain(view) {
+  mmView = view; const el = $('mmIn');
+  if (view === 'main') el.innerHTML = `<h1>Европа 1936–1939</h1><p class="sub">Глобальная стратегия</p>
+    ${mmBtn('new', 'Новая игра', 'main')}${mmBtn('load', 'Загрузить игру')}${mmBtn('edit', 'Редактор сценариев')}${mmBtn('cred', 'Авторы и источники')}`;
+  else if (view === 'new') {
+    const list = (D.scenarios || [D.scenario]).map((s, i) => ({i: String(i), name: s.name, date: s.date}));
+    el.innerHTML = `<div class="mm-panel"><h2>Новая игра</h2><p class="hint">Выберите сценарий, затем страну на карте.</p><div class="scen-list" style="display:flex;flex-direction:column;gap:8px">
+      ${list.map(s => `<button class="gm-btn" data-scen="${s.i}"><span>${esc(s.name)}<small>${esc(s.date)}</small></span></button>`).join('')}
+      ${edScen && edScen.countries.length ? `<button class="gm-btn" data-scen="ed"><span>${esc(edScen.name || 'Мой сценарий')}<small>мой сценарий из редактора · ${esc(edScen.date || '')}</small></span></button>` : ''}</div>
+      <div style="margin-top:12px">${mmBtn('main', '← Назад')}</div></div>`;
+  } else if (view === 'load') {
+    el.innerHTML = `<div class="mm-panel"><h2>Загрузить игру</h2><div class="slots" id="mmSlots"><p class="hint">Загрузка списка…</p></div><p class="gm-msg" id="mmMsg"></p>${mmBtn('main', '← Назад')}</div>`;
+    fillSlots($('mmSlots'), 'load');
+  }
+  const f = el.querySelector('button'); if (f && $('mmenu').classList.contains('on')) f.focus();
+}
+$('mmenu').onclick = e => {
+  const b = e.target.closest('button,[data-slot]'); if (!b) return;
+  if (b.dataset.mm === 'cred') $('credits').showModal();
+  else if (b.dataset.mm === 'edit') { showOvl($('mmenu'), false); setScr('edit'); }
+  else if (b.dataset.mm) showMain(b.dataset.mm);
+  else if (b.dataset.scen) startPick(b.dataset.scen === 'ed' ? prepScen(edScen) : prepScen((D.scenarios || [D.scenario])[+b.dataset.scen]));
+  else slotClick(e, b, $('mmMsg'));
+};
+
+// --- верхняя полоса: страна, показатели, режимы карты ---
+const SVG = p => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${p}"/></svg>`;
+const IC = {
+  pop: SVG('M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 13c-3.3 0-7 1.6-7 4v3h14v-3c0-2.4-3.7-4-7-4zm8 0c-.5 0-1 0-1.6.1 1.6 1 2.6 2.3 2.6 3.9v3h5v-3c0-2.2-3.1-4-6-4z'),
+  gold: SVG('M12 2C6.5 2 3 4 3 6.5v11C3 20 6.5 22 12 22s9-2 9-4.5v-11C21 4 17.5 2 12 2zm0 2c4.4 0 7 1.5 7 2.5S16.4 9 12 9 5 7.5 5 6.5 7.6 4 12 4zm0 16c-4.4 0-7-1.5-7-2.5v-2.2c1.6 1 4.1 1.7 7 1.7s5.4-.7 7-1.7v2.2c0 1-2.6 2.5-7 2.5zm0-5c-4.4 0-7-1.5-7-2.5v-2.2C6.6 11.3 9.1 12 12 12s5.4-.7 7-1.7v2.2c0 1-2.6 2.5-7 2.5z'),
+  inc: SVG('M3 17l6-6 4 4 7-7v5h2V4h-9v2h5l-5 5-4-4-8 8z'),
+  stab: SVG('M12 3l-8 3v5c0 5 3.4 9.4 8 10.6 4.6-1.2 8-5.6 8-10.6V6l-8-3zm-1.2 13.2L7 12.4l1.4-1.4 2.4 2.4 4.8-4.8L17 10l-6.2 6.2z'),
+  pol: SVG('M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2V5zm6 0v14l6 2V7L9 5z'),
+  ter: SVG('M14 6l-3.8 5 2.8 3.8-1.6 1.2L7 10l-6 8h22L14 6z'),
+  dev: SVG('M3 21V9l5 3V9l5 3V5h2v4h2V5h2v4h2v12H3zm4-3h2v-2H7v2zm4 0h2v-2h-2v2zm4 0h2v-2h-2v2z'),
+};
+const MODES = [['pol', 'Политическая', 'F1', 'Q'], ['ter', 'Рельеф', 'F2', 'W'], ['pop', 'Население', 'F3', 'E'], ['dev', 'Развитость', 'F4', 'R']];
+const STATS = [
+  {id: 'pop', icon: 'pop', name: 'Население', tip: 'Сумма населения всех провинций страны. Обновляется каждый игровой день.'},
+  {id: 'gold', icon: 'gold', name: 'Казна', tip: 'Деньги государства. Появится на шаге экономики.'},
+  {id: 'inc', icon: 'inc', name: 'Доход в месяц', tip: 'Доходы минус расходы за месяц. Появится на шаге экономики.'},
+  {id: 'stab', icon: 'stab', name: 'Стабильность', tip: 'Устойчивость власти и порядка в стране. Появится на шаге экономики.'},
+];
+function myPopulation() {   // из партии (state): провинции, которыми владеет игрок
+  if (!gstate || !me) return 0;
+  const ow = gstate.owners, pr = gstate.provinces || {};
+  let s = 0; for (const k in ow) if (ow[k] === me) s += (pr[k] || pst(k)).population; return s;
+}
+let hudKey = '';
+function updateHud() {
+  if (scr !== 'game' || !me || !country(me)) return;
+  const c = country(me), vals = {pop: fmtN(myPopulation())};
+  const key = c.id + '|' + c.short + '|' + vals.pop + '|' + layer;
+  if (key === hudKey) return; hudKey = key;
+  $('hudMe').innerHTML = `${flagImg(c)}<b>${esc(c.short || c.name)}</b>`;
+  $('hudStats').innerHTML = STATS.map(st => { const v = vals[st.id];
+    return `<div class="hst${v ? '' : ' stub'}" tabindex="0" aria-label="${esc(st.name)}: ${v || 'пока нет'}">${IC[st.icon]}<span>${v || '—'}</span><div class="htip" role="tooltip"><b>${esc(st.name)}${v ? ': ' + v : ''}</b>${esc(st.tip)}</div></div>`; }).join('');
+  const m = MODES.find(x => x[0] === layer) || MODES[0];
+  $('modesBtn').innerHTML = `${IC[m[0]]}<span>Режимы карты</span><span style="color:var(--mut);font-weight:400">· ${m[1]} ▾</span>`;
+  if ($('modesPop').classList.contains('on')) $('modesPop').innerHTML = modesHTML();
+}
+bus.onDay(() => updateHud());
+const modesHTML = () => MODES.map(([k, n, f, q]) => `<button role="menuitemradio" aria-checked="${layer === k}" class="${layer === k ? 'on' : ''}" data-mode="${k}">${IC[k]}<span>${n}</span><kbd>${f} · ${q}</kbd></button>`).join('');
+function toggleModes(open) {
+  const p = $('modesPop'), b = $('modesBtn'); open = open === undefined ? !p.classList.contains('on') : open;
+  if (open) p.innerHTML = modesHTML();
+  p.classList.toggle('on', open); b.setAttribute('aria-expanded', String(open));
+  if (open) { const f = p.querySelector('.on') || p.querySelector('button'); if (f) f.focus(); }
+}
+function setLayer(k) { layer = k; hudKey = ''; refresh(); }
+$('modesBtn').onclick = e => { e.stopPropagation(); toggleModes(); };
+$('modesPop').onclick = e => { const b = e.target.closest('[data-mode]'); if (!b) return; setLayer(b.dataset.mode); toggleModes(false); $('modesBtn').focus(); };
+$('modesPop').onkeydown = e => {   // стрелки — по списку
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault();
+  const bs = [...$('modesPop').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus();
+};
+document.addEventListener('pointerdown', e => { if ($('modesPop').classList.contains('on') && !e.target.closest('.hmodes')) toggleModes(false); });
+$('hudMe').onclick = () => { if (me) { selC = me; setFold('cp', false); refresh(); } };
+$('menuBtn').onclick = () => openGameMenu();
+
+// --- меню игры (шестерёнка или Esc): затемнение, пауза; после закрытия — прежняя скорость ---
+function openGameMenu() {
+  if (scr !== 'game' || !gstate || gmOpen) return;
+  toggleModes(false); gmOpen = true; gmWasPaused = gstate.paused;
+  if (!gstate.paused) { clock.pause(); updateClock(true); }
+  gmView = 'main'; renderGM(); showOvl($('gmenu'), true);
+  const f = $('gmBox').querySelector('button'); if (f) f.focus();
+}
+function closeGameMenu() {
+  if (!gmOpen) return;
+  gmOpen = false; showOvl($('gmenu'), false);
+  if (!gmWasPaused) setPaused(false);
+  $('menuBtn').focus();
+}
+const gmBtn = (act, text, cls = '') => `<button class="gm-btn ${cls}" data-gm="${act}">${text}</button>`;
+function gmHead(title) {
+  const c = country(me);
+  return `<div class="gm-head">${flagImg(c)}<div><h2 id="gmTitle">${esc(title || (c ? c.name : ''))}</h2><small>${esc(c ? c.name + ' · ' : '')}${esc(GT.formatDay(gstate.time))}</small></div></div>`;
+}
+function renderGM() {
+  const box = $('gmBox'), back = gmBtn('main', '← Назад');
+  if (gmView === 'main') box.innerHTML = gmHead() + gmBtn('close', 'Продолжить', 'main') + gmBtn('save', 'Сохранить игру') + gmBtn('load', 'Загрузить игру')
+    + gmBtn('settings', 'Настройки') + gmBtn('cred', 'Авторы и источники') + gmBtn('exit', 'Выйти в главное меню', 'warn');
+  else if (gmView === 'save') {
+    const c = country(me), def = `${c ? c.short || c.name : 'Игра'} — ${GT.formatDay(gstate.time)}`;
+    box.innerHTML = gmHead('Сохранить игру') + `<label for="svName">Название сохранения</label><div class="gm-row"><input type="text" id="svName" maxlength="60" value="${esc(def)}"><button class="gm-btn main" data-gm="doSave" style="flex:0 0 auto;width:auto">Сохранить</button></div>
+      <p class="gm-msg" id="gmMsg"></p><h3>Сохранения</h3><div class="slots" id="gmSlots"><p class="hint">Загрузка списка…</p></div>` + back;
+    fillSlots($('gmSlots'), 'save');
+  } else if (gmView === 'load') {
+    box.innerHTML = gmHead('Загрузить игру') + `<p class="gm-msg" id="gmMsg"></p><div class="slots" id="gmSlots"><p class="hint">Загрузка списка…</p></div>` + back;
+    fillSlots($('gmSlots'), 'load');
+  } else if (gmView === 'settings') {
+    box.innerHTML = gmHead('Настройки') + apHTML()
+      + `<h3>Сохранения</h3><label class="ck"><input type="checkbox" id="setAuto" ${SET.autosave ? 'checked' : ''}><span>Автосохранение раз в игровой месяц (слот «Автосохранение»)</span></label>
+      <h3>Графика</h3><p class="hint">Пока нет настроек.</p><h3>Звук</h3><p class="hint">Пока нет настроек.</p>` + back;
+    $('setAuto').onchange = e => { SET.autosave = e.target.checked; saveSet(); };
+  } else if (gmView === 'exit') {
+    box.innerHTML = gmHead('Выйти в главное меню') + `<p>Есть несохранённый прогресс. Сохранить перед выходом?</p>`
+      + gmBtn('saveExit', 'Сохранить и выйти', 'main') + gmBtn('exitNow', 'Выйти без сохранения', 'warn') + gmBtn('main', 'Отмена');
+  }
+  if (!noMotion() && gmOpen) replay(box, null);
+  const f = box.querySelector(gmView === 'save' ? '#svName' : 'button'); if (f && gmOpen) f.focus();
+}
+$('gmenu').onclick = async e => {
+  if (e.target === $('gmenu')) { closeGameMenu(); return; }   // клик по затемнению — закрыть
+  const b = e.target.closest('button,[data-slot]'); if (!b) return;
+  const a = b.dataset.gm;
+  if (a === 'close') closeGameMenu();
+  else if (a === 'cred') $('credits').showModal();
+  else if (a === 'exit') { if (gstate.time !== lastSaved) { gmView = 'exit'; renderGM(); } else exitToMenu(); }
+  else if (a === 'exitNow') exitToMenu();
+  else if (a === 'saveExit') { b.disabled = true; const ok = await writeSave(null, `${country(me).short} — ${GT.formatDay(gstate.time)}`); if (ok) exitToMenu(); else b.disabled = false; }
+  else if (a === 'doSave') {
+    const name = $('svName').value.trim() || 'Без названия'; b.disabled = true;
+    const ok = await writeSave(null, name); b.disabled = false;
+    $('gmMsg').textContent = ok ? `Сохранено: «${name}»` : 'Не удалось сохранить: хранилище браузера недоступно.';
+    fillSlots($('gmSlots'), 'save');
+  }
+  else if (a) { gmView = a; renderGM(); }
+  else slotClick(e, b, $('gmMsg'));
+};
+function exitToMenu() { gmOpen = false; go('menu'); }
+
+// --- сохранения: IndexedDB (запасной вариант — localStorage, затем память) ---
+const SaveDB = (() => {
+  const LSK = 'eu1939.saves'; let dbp = null, mem = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('eu1939', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('saves', {keyPath: 'id'}); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (m, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('saves', m), q = fn(t.objectStore('saves'));
+    t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error); }));
+  const lsAll = () => { try { return JSON.parse(localStorage.getItem(LSK) || '{}'); } catch (e) { return mem || (mem = {}); } };
+  const lsSet = o => { try { localStorage.setItem(LSK, JSON.stringify(o)); } catch (e) { mem = o; } };
+  const safe = (idb, ls) => { try { return idb().catch(() => ls()); } catch (e) { return Promise.resolve(ls()); } };
+  return {
+    list: () => safe(() => tx('readonly', s => s.getAll()), () => Object.values(lsAll())),
+    get: id => safe(() => tx('readonly', s => s.get(id)), () => lsAll()[id]),
+    put: rec => safe(() => tx('readwrite', s => s.put(rec)), () => { const o = lsAll(); o[rec.id] = rec; lsSet(o); }),
+    del: id => safe(() => tx('readwrite', s => s.delete(id)), () => { const o = lsAll(); delete o[id]; lsSet(o); }),
+  };
+})();
+// запись: метаданные для списка + снимок сценария + состояние партии (GT.serializeState)
+async function writeSave(id, name, auto) {
+  if (!gstate || !me) return false;
+  try {
+    if (!id) { const same = (await SaveDB.list() || []).find(r => !r.auto && r.name === name); id = same ? same.id : 's' + Date.now(); }
+    const c = country(me);
+    await SaveDB.put({id, name, auto: !!auto, tag: me, cname: c.name, flag: c.flag, gameTime: gstate.time, savedAt: Date.now(),
+      mapVersion: MAPV, scenName: scen.name || '', scenario: clone(scen), state: GT.serializeState(gstate)});
+    lastSaved = gstate.time; return true;
+  } catch (e) { console.error(e); return false; }
+}
+bus.onMonth(() => { if (SET.autosave && scr === 'game' && gstate && me) writeSave('auto', 'Автосохранение', true); });
+let slotCache = [];
+async function fillSlots(el, kind) {
+  let list = [];
+  try { list = (await SaveDB.list()) || []; } catch (e) {}
+  list.sort((a, b) => (b.auto - a.auto) || b.savedAt - a.savedAt); slotCache = list;
+  if (!el.isConnected) return;
+  if (!list.length) { el.innerHTML = '<p class="hint">Сохранений пока нет.</p>'; return; }
+  el.innerHTML = list.map(r => `<div class="slot" role="button" tabindex="0" data-slot="${esc(r.id)}" data-kind="${kind}">${flagImg({flag: r.flag})}
+    <span><b>${esc(r.name)}</b><small>${esc(r.cname || r.tag)} · ${esc(GT.formatDay(r.gameTime))}</small><small>${esc(r.scenName || '')} · сохранено ${esc(new Date(r.savedAt).toLocaleString('ru-RU', {dateStyle: 'short', timeStyle: 'short'}))}</small></span>
+    ${kind === 'load' ? `<button class="del" data-del="${esc(r.id)}" aria-label="Удалить сохранение «${esc(r.name)}»" title="Удалить">×</button>` : '<span></span>'}</div>`).join('');
+}
+async function slotClick(e, b, msg) {
+  const del = e.target.closest('[data-del]');
+  if (del) {   // удаление — с подтверждением вторым нажатием
+    e.stopPropagation();
+    if (!del.classList.contains('ask')) { del.classList.add('ask'); del.textContent = 'Удалить?'; setTimeout(() => { if (del.isConnected) { del.classList.remove('ask'); del.textContent = '×'; } }, 3000); return; }
+    await SaveDB.del(del.dataset.del); fillSlots(del.closest('.slots'), 'load'); return;
+  }
+  const sl = e.target.closest('[data-slot]'); if (!sl) return;
+  const rec = slotCache.find(r => r.id === sl.dataset.slot); if (!rec) return;
+  if (sl.dataset.kind === 'save') { if (!rec.auto) $('svName').value = rec.name; sl.parentNode.querySelectorAll('.slot').forEach(x => x.classList.toggle('on', x === sl)); $('svName').focus(); return; }
+  const err = await loadRecord(rec);
+  if (err && msg) msg.textContent = err;
+}
+document.addEventListener('keydown', e => { const sl = e.target.closest && e.target.closest('.slot'); if (sl && (e.key === 'Enter' || e.key === ' ') && e.target === sl) { e.preventDefault(); sl.click(); } });
+// загрузка: GT.loadState + сценарий-снимок; сохранение старой версии карты переводится, как сценарий
+async function loadRecord(rec) {
+  let st, s;
+  try { st = GT.loadState(rec.state); s = clone(rec.scenario); } catch (e) { return 'Сохранение повреждено или от другой версии игры.'; }
+  if (!validScen(s)) return 'Сохранение повреждено: нет сценария.';
+  const v = Number.isInteger(rec.mapVersion) ? rec.mapVersion : (s.mapVersion || 1);
+  s.mapVersion = v; migReport = null;
+  const err = adapt(s); if (err) return err;
+  if (v < MAPV) {
+    try { st.owners = window.MapMigrate.migrateOwners(st.owners, v, MAPV, window.MAP_MIGRATIONS).owners;
+      if (st.provinces) st.provinces = window.MapMigrate.migrateProvinces(st.provinces, v, MAPV, window.MAP_MIGRATIONS, id => P[id] ? P[id].area : 0); }
+    catch (e) { return 'Не удалось перевести сохранение на новую версию карты.'; }
+  }
+  st.provinces = {...s.provinces, ...(st.provinces || {})};
+  if (!s.countries.some(c => c.tag === st.me)) return 'В сохранении нет страны игрока.';
+  normCountries(s);
+  showOvl($('mmenu'), false); showOvl($('gmenu'), false); gmOpen = false;
+  scen = s; flagCache.clear(); selC = null; me = null;
+  setScr('game');
+  me = st.me; gstate = st; gstate.paused = true; gameStale = false;
+  if (clock) clock.setState(gstate); else clock = GT.createClock(gstate, bus);
+  lastSaved = gstate.time; hudKey = '';
+  centerOn(me); refresh(); updateHud();
+  return '';
+}
+
+// клавиши экранов: возвращает true, если нажатие обработано здесь
+function screenKeys(e) {
+  const typing = e.target.closest && e.target.closest('input,textarea,select');
+  if (scr === 'menu') { if (e.key === 'Escape' && mmView !== 'main') { e.preventDefault(); showMain('main'); } return true; }
+  if (gmOpen) {
+    if (e.key === 'Escape') { e.preventDefault(); if (gmView === 'main') closeGameMenu(); else { gmView = 'main'; renderGM(); } }
+    return true;   // пока открыто меню, клавиши игры (пробел, 1–5) не работают
+  }
+  if (e.key === 'Escape' && $('modesPop').classList.contains('on')) { toggleModes(false); $('modesBtn').focus(); return true; }
+  if (scr === 'game' && !typing && !busy && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    const i = Math.max(['F1', 'F2', 'F3', 'F4'].indexOf(e.code), ['KeyQ', 'KeyW', 'KeyE', 'KeyR'].indexOf(e.code));
+    if (i >= 0) { e.preventDefault(); setLayer(MODES[i][0]); return true; }
+  }
+  return false;
+}
+
+resize(); go('menu');
 // свежие data/*.json читаются только через сервер; без него (file://) — копии из map_data.js, без лишних ошибок
 const getJSON = u => location.protocol === 'file:' ? Promise.resolve(null) : fetch(u, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
 getJSON('data/countries.json').then(list => {

@@ -41,7 +41,8 @@ body.uiHide header,body.uiHide #cpanel,body.uiHide .layers,body.uiHide .zoom,bod
 .fl.big{width:60px;height:40px}.fl.huge{width:96px;height:64px;border-radius:3px}
 body.game main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}body.game aside{display:none}
 #cpanel{position:absolute;inset-inline-start:12px;top:60px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 72px);overflow-y:auto;background:#0e1813f2;border:1px solid var(--line);border-radius:12px;padding:16px 16px 12px;box-shadow:0 6px 24px #000a;display:none}
-#cpanel.on{display:block}#wrap.cp .zoom{inset-inline-start:364px}
+#cpanel.on{display:block}#wrap.cp:not(.cpOff) .zoom{inset-inline-start:364px}
+.zoom{transition:inset-inline-start .2s ease}
 aside .cp-head{display:flex;gap:14px;align-items:center;margin-top:6px}aside .cp-head h2{margin:0}
 #cpanel .cp-head{display:flex;gap:14px;align-items:center;padding-inline-end:28px}
 #cpanel h2{font:400 22px/1.15 "Russo One",sans-serif;margin:0}
@@ -56,6 +57,24 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
 #wrap.eraser{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'%3E%3Cpath d='M15.1 3.6a2 2 0 0 1 2.8 0l3.5 3.5a2 2 0 0 1 0 2.8L12 19.3h7v2H8.6l-5-5a2 2 0 0 1 0-2.8L15.1 3.6z' fill='%23ff9b8c' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E") 5 22,crosshair}
 .tools{position:absolute;inset-inline-end:12px;top:12px;display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;background:#08120dcc;padding:4px;border-radius:10px;max-width:calc(100% - 300px)}
 .tools:empty{display:none}
+/* панель закраски: скрыта, пока в панели страны не нажато «Добавить провинции»; выезд сверху + прозрачность */
+.tools{opacity:0;translate:0 -12px;visibility:hidden;pointer-events:none;transition:opacity .15s ease,translate .15s ease,visibility 0s linear .15s}
+.tools.show{opacity:1;translate:0 0;visibility:visible;pointer-events:auto;transition:opacity .15s ease,translate .15s ease,visibility 0s}
+/* сворачивание боковых панелей: ручка-вкладка у края панели */
+main{position:relative}
+aside{transition:translate .2s ease}
+main.sideOff,main.sideAnim{grid-template-columns:minmax(0,1fr) 0}
+main.sideOff aside,main.sideAnim aside{position:absolute;inset-block:0;inset-inline-end:0;width:360px;box-sizing:border-box;z-index:3}
+main.sideOff aside{translate:100% 0;visibility:hidden;transition:translate .2s ease,visibility 0s linear .2s}
+.hdl{position:absolute;top:50%;width:22px;height:64px;margin-top:-32px;border:1px solid var(--line);background:#0e1813f2;color:var(--ink);font:700 15px/1 "PT Sans",sans-serif;cursor:pointer;z-index:4;display:none;align-items:center;justify-content:center;padding:0;box-shadow:0 2px 10px #0008;transition:inset-inline-end .2s ease,inset-inline-start .2s ease,background-color .12s}
+.hdl:hover{background:var(--panel2)}.hdl:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+#sideHdl{inset-inline-end:360px;border-inline-end:0;border-radius:8px 0 0 8px}
+body:not(.game) #sideHdl{display:flex}
+main.sideOff #sideHdl{inset-inline-end:0}
+#cpHdl{border-inline-start:0;border-radius:0 8px 8px 0;margin-top:0}
+#wrap.cp #cpHdl{display:flex}
+#cpanel{transition:translate .2s ease}
+#wrap.cpOff #cpanel{translate:calc(-100% - 14px) 0}
 .tools button{display:flex;align-items:center;gap:6px;border:0;background:none;color:var(--mut);font:700 14px "PT Sans",sans-serif;padding:6px 10px;border-radius:7px;cursor:pointer;min-height:36px}
 .tools button.on{background:var(--gold);color:#1a1a1a}.tools button:disabled{opacity:.4;cursor:default}
 .tools kbd{font:12px ui-monospace,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
@@ -117,6 +136,7 @@ input[type=color]{width:44px;height:40px;border:1px solid var(--line);border-rad
  aside{border-inline-start:0;border-top:1px solid var(--line)}
  h1{font-size:20px}
  #wrap.cp .zoom{display:none}
+ .hdl{display:none!important}main.sideOff,main.sideAnim{grid-template-columns:1fr}main.sideOff aside,main.sideAnim aside{position:static;translate:none;visibility:visible;width:auto}
 }
 /* ---------- анимации интерфейса (как в Age of History 2) ---------- */
 @keyframes panelInL{from{opacity:0;transform:translateX(-20px)}}
@@ -142,6 +162,7 @@ button:not(:disabled):active{transform:scale(.97)}
 .provbox h3{margin-top:10px}.provbox .pname{font-weight:700;font-size:17px}
 @media (prefers-reduced-motion:reduce){
  #cpanel.on,#cpanel.closing,aside.in,aside.closing,.xf,.pop,#pickPop.on{animation:none}
+ .tools,.tools.show,aside,main.sideOff aside,#cpanel,.hdl,.zoom{transition:none}
  #wrap::after,button{transition:none}button:not(:disabled):active{transform:none}
 }
 </style>
@@ -185,6 +206,7 @@ button:not(:disabled):active{transform:scale(.97)}
     <div class="tools" id="tools"></div>
     <div id="pickPop" role="dialog" aria-label="Страна для инструментов"></div>
     <div id="cpanel" role="dialog" aria-label="Государство"></div>
+    <button id="cpHdl" class="hdl" aria-controls="cpanel"></button>
     <div id="zoomInfo" aria-hidden="true"></div>
     <div id="banner"></div>
     <div class="zoom">
@@ -194,6 +216,7 @@ button:not(:disabled):active{transform:scale(.97)}
     </div>
   </div>
   <aside id="side"><p class="hint">Загрузка карты…</p></aside>
+  <button id="sideHdl" class="hdl" aria-controls="side"></button>
 </main>
 <div id="fade" aria-live="polite"></div>
 <script src="map_data.js"></script>
@@ -519,7 +542,7 @@ let W = 0, H = 0, dpr = 1, k0 = 1, cam = {x: VX + VW / 2, y: VY + VH / 2, k: 1};
 function uiRects() {
   const w = wrap.getBoundingClientRect(), out = [];
   for (const el of wrap.querySelectorAll('.layers,.tools,.zoom,#banner,#pickPop')) {
-    const r = el.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(el).display === 'none') continue;
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el); if (!r.width || !r.height || cs.display === 'none' || (el.classList.contains('tools') && !el.classList.contains('show'))) continue;
     out.push({x0: r.left - w.left, y0: r.top - w.top, x1: r.right - w.left, y1: r.bottom - w.top});
   }
   return out;
@@ -550,6 +573,7 @@ function resize() {
   const untouched = fitted && cam.x === fitted.x && cam.y === fitted.y && cam.k === fitted.k;   // карту ещё не двигали
   if (first || untouched) fit(); else { const {t, b} = safeArea(); k0 = Math.min(W / VW, (b - t) / VH); }
   clamp(); draw();
+  if (typeof placeCpHdl === 'function') placeCpHdl();
 }
 // смена devicePixelRatio (масштаб браузера, перенос окна на другой монитор) размер окна не меняет —
 // ловим её отдельно и пересчитываем холсты
@@ -571,6 +595,7 @@ let selC = null;   // государство, открытое в панели �
 let layer = 'pol', mode = 'game', sel = null, hov = null, form = null, panelView = null, raf = 0;
 // редактор: инструмент (brush — кисть, eraser — ластик, fill — заливка), страна кисти, выделенные провинции
 let tool = null, brushC = null;
+let toolsOn = false;   // панель закраски видна: включается кнопкой «Добавить провинции», гаснет при Esc / «← К сценарию» / смене вкладки
 const multi = new Set();
 function draw() { if (!raf) raf = requestAnimationFrame(render); }
 const rgba = (hex, a) => { const n = parseInt(String(hex).slice(1), 16) || 0; return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
@@ -1317,7 +1342,7 @@ function finishBox(e) {
 function clickMap(mx, my, e) {
   const id = pick(mx, my);
   if (mode === 'game') {   // выбор страны: клик по любой её провинции; море и ничья земля закрывают панель
-    const o = id && scen.owners[id]; selC = o && country(o) ? o : null; sel = null; refresh(); return;
+    const o = id && scen.owners[id]; selC = o && country(o) ? o : null; sel = null; if (selC) setFold('cp', false); refresh(); return;
   }
   if (picker && picker.for === 'brush') { picker = null; refresh(); }
   if (mode === 'edit' && tool === 'fill') { if (id) fillFrom(id); return; }
@@ -1332,7 +1357,7 @@ function clickMap(mx, my, e) {
     if (multi.has(id)) multi.delete(id); else multi.add(id);
     sel = null; form = null; panelView = null; refresh(); return;
   }
-  multi.clear(); sel = id; form = null; panelView = null; refresh();
+  multi.clear(); sel = id; form = null; panelView = null; if (id) setFold('side', false); refresh();
 }
 $('zin').onclick = () => zoomAt(1.5, W / 2, H / 2);
 $('zout').onclick = () => zoomAt(1 / 1.5, W / 2, H / 2);
@@ -1342,7 +1367,7 @@ addEventListener('keydown', e => {
   if ($('credits').open) return;   // Esc закроет окно «Авторы и источники» само
   const typing = e.target.closest && e.target.closest('input,textarea,select');
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && mode === 'edit' && !typing) { e.preventDefault(); doUndo(); }
-  if (mode === 'edit' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (mode === 'edit' && toolsOn && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const t = {b: 'brush', 'и': 'brush', e: 'eraser', 'у': 'eraser', f: 'fill', 'а': 'fill'}[e.key.toLowerCase()];
     if (t) { e.preventDefault(); toggleTool(t); }
   }
@@ -1352,11 +1377,48 @@ addEventListener('keydown', e => {
 });
 const ro = new ResizeObserver(resize); ro.observe(wrap);
 
+// ---------- сворачивание боковых панелей ----------
+// Правая панель редактора уезжает вправо, левая панель страны в игре — влево. Карта растягивается сразу при
+// сворачивании (и сужается после выезда панели при разворачивании): resize() держит центр камеры на месте.
+const KEYFOLD = 'eu1939.fold';
+let fold = {side: false, cp: false};
+try { fold = {...fold, ...JSON.parse(localStorage.getItem(KEYFOLD) || '{}')}; } catch (e) {}
+let sideAnimT = 0;
+function setFold(which, off) {
+  if (!!fold[which] === !!off) return;
+  fold[which] = !!off; try { localStorage.setItem(KEYFOLD, JSON.stringify(fold)); } catch (e) {}
+  applyFold(true);
+}
+function applyFold(anim) {
+  const m = document.querySelector('main');
+  clearTimeout(sideAnimT);
+  if (fold.side) { m.classList.remove('sideAnim'); m.classList.add('sideOff'); }
+  else if (m.classList.contains('sideOff')) {
+    m.classList.remove('sideOff');
+    if (anim && !noMotion()) { m.classList.add('sideAnim'); sideAnimT = setTimeout(() => m.classList.remove('sideAnim'), 200); }
+  }
+  wrap.classList.toggle('cpOff', !!fold.cp);
+  const sh = $('sideHdl'), ch = $('cpHdl');
+  sh.textContent = fold.side ? '←' : '→'; sh.setAttribute('aria-label', fold.side ? 'Показать панель' : 'Скрыть панель'); sh.title = sh.getAttribute('aria-label'); sh.setAttribute('aria-expanded', String(!fold.side));
+  ch.textContent = fold.cp ? '→' : '←'; ch.setAttribute('aria-label', fold.cp ? 'Показать панель' : 'Скрыть панель'); ch.title = ch.getAttribute('aria-label'); ch.setAttribute('aria-expanded', String(!fold.cp));
+  placeCpHdl();
+}
+// ручка панели страны — у её правого края, по центру её высоты
+function placeCpHdl() {
+  const cp = $('cpanel'), h = $('cpHdl'); if (!cp.classList.contains('on')) return;
+  const top = cp.offsetTop + Math.min(cp.offsetHeight, wrap.clientHeight - cp.offsetTop) / 2 - 32;
+  h.style.top = Math.max(cp.offsetTop, top) + 'px';
+  h.style.insetInlineStart = fold.cp ? '0px' : (cp.offsetLeft + cp.offsetWidth) + 'px';
+}
+$('sideHdl').onclick = () => setFold('side', !fold.side);
+$('cpHdl').onclick = () => setFold('cp', !fold.cp);
+applyFold(false);
+
 // ---------- режимы и слои ----------
 $('tGame').onclick = () => setMode('game');
 $('tEdit').onclick = () => setMode('edit');
 function setMode(m) {
-  endStroke(); mode = m; tool = null; multi.clear(); form = null; panelView = null; picker = null; if (m === 'game') sel = null;
+  endStroke(); mode = m; tool = null; toolsOn = false; multi.clear(); form = null; panelView = null; picker = null; if (m === 'game') sel = null;
   if (m === 'game' && (layer === 'id' || layer === 'nb')) layer = 'pol';
   $('tGame').classList.toggle('on', m === 'game'); $('tEdit').classList.toggle('on', m === 'edit');
   refresh();
@@ -1383,7 +1445,7 @@ const backToClicks = () => setTool(country(brushC) ? 'add' : null);
 // «← К сценарию» и Esc в редакторе: закончить работу с выбранным государством — выключить инструменты,
 // снять выделение и пунктирную обводку страны, вернуть панель сценария
 function exitToScenario() {
-  endStroke(); tool = null; brushC = null; multi.clear(); boxSel = null;
+  endStroke(); tool = null; brushC = null; toolsOn = false; multi.clear(); boxSel = null;
   sel = null; form = null; picker = null; panelView = null; refresh();
 }
 function toggleTool(t) { if (tool !== t) setTool(t); else if (t === 'add') setTool(null); else backToClicks(); }
@@ -1515,6 +1577,8 @@ function refresh() {
   wrap.classList.toggle('brush', mode === 'edit' && tool === 'brush'); wrap.classList.toggle('eraser', mode === 'edit' && tool === 'eraser');
   wrap.classList.toggle('fill', mode === 'edit' && tool === 'fill');
   $('tools').innerHTML = mode === 'edit' ? toolbar() : '';
+  $('tools').classList.toggle('show', mode === 'edit' && toolsOn);
+  if (!(mode === 'edit' && toolsOn) && picker && picker.for === 'brush') picker = null;
   wrap.classList.toggle('add', mode === 'edit' && tool === 'add');
   if (mode !== 'edit' && picker) picker = null;
   const pop = $('pickPop'), popOn = !!(picker && picker.for === 'brush');
@@ -1545,7 +1609,7 @@ function refresh() {
     cpFor = selC;
     const l = $('layers'); cp.style.top = (l.offsetTop + l.offsetHeight + 8) + 'px';
   } else if (cp.classList.contains('on')) closeAnimated(cp, () => { cp.classList.remove('on'); cp.innerHTML = ''; }, 120);
-  wrap.classList.toggle('cp', cpOn);
+  wrap.classList.toggle('cp', cpOn); if (cpOn) placeCpHdl();
   bindPanel(); bindPicker(); draw();
 }
 
@@ -1779,7 +1843,7 @@ function onPanelClick(e) {
   if (d.sel) { sel = +d.sel; refresh(); }
   else if (d.cty) { if (mode === 'game') selC = d.cty; else sel = provsOf(d.cty)[0] || null; refresh(); }
   else if (d.play) chooseCountry(d.play);
-  else if (d.paint) { brushC = d.paint; tool = 'add'; form = null; refresh(); }
+  else if (d.paint) { brushC = d.paint; tool = 'add'; toolsOn = true; form = null; refresh(); }
   else if (d.pick) choosePick(d.pick);
   else if (d.capp) chooseCap(+d.capp);
   else if (d.editc) { form = clone(country(d.editc)); refresh(); }

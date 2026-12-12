@@ -267,7 +267,7 @@ const flagImg = (cn, big) => cn ? `<img class="fl${big ? ' big' : ''}" alt="" sr
 // ---------- две карты: видимый рельеф и служебная карта ID ----------
 const terrain = new Image(), idImg = new Image();
 let idPix = null, idCanvas = null, ready = false;
-terrain.onload = () => { ready = true; draw(); };
+terrain.onload = () => { ready = true; refit(); draw(); };
 idImg.onload = () => {
   idCanvas = document.createElement('canvas'); idCanvas.width = idImg.width; idCanvas.height = idImg.height;
   const g = idCanvas.getContext('2d', {willReadFrequently: true}); g.drawImage(idImg, 0, 0);
@@ -296,17 +296,51 @@ function pick(mx, my) {
 
 // ---------- камера ----------
 let W = 0, H = 0, dpr = 1, k0 = 1, cam = {x: VX + VW / 2, y: VY + VH / 2, k: 1};
-function fit() { cam = {x: VX + VW / 2, y: VY + VH / 2, k: k0}; }
+// Свободная от панелей область окна карты: кнопки слоёв и инструментов сверху, масштаб и баннер снизу.
+// Нужна, чтобы «вся карта» помещалась между панелями, а подписи не уходили под кнопки.
+function uiRects() {
+  const w = wrap.getBoundingClientRect(), out = [];
+  for (const el of wrap.querySelectorAll('.layers,.tools,.zoom,#banner')) {
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(el).display === 'none') continue;
+    out.push({x0: r.left - w.left, y0: r.top - w.top, x1: r.right - w.left, y1: r.bottom - w.top});
+  }
+  return out;
+}
+function safeArea() {
+  let t = 0, b = H;
+  for (const r of uiRects()) { if (r.y0 < H / 3) t = Math.max(t, r.y1 + 8); else if (r.y1 > H * 2 / 3) b = Math.min(b, r.y0 - 8); }
+  if (b - t < H / 2) { t = 0; b = H; }   // очень низкое окно: панели не учитываем
+  return {t, b};
+}
+function fit() {
+  const {t, b} = safeArea();
+  k0 = Math.min(W / VW, (b - t) / VH);
+  cam = {x: VX + VW / 2, y: VY + VH / 2 - ((t + b) / 2 - H / 2) / k0, k: k0}; fitted = {...cam};
+}
+// панели строятся после первого resize: если камеру ещё не трогали, подогнать карту заново
+let fitted = null;
+const refit = () => { if (W && fitted && cam.x === fitted.x && cam.y === fitted.y && cam.k === fitted.k) { fit(); draw(); } };
 function clamp() {
   cam.k = Math.min(Math.max(cam.k, k0 * .8), k0 * 20);
   cam.x = Math.min(Math.max(cam.x, VX), VX + VW); cam.y = Math.min(Math.max(cam.y, VY), VY + VH);
 }
 function resize() {
   const r = wrap.getBoundingClientRect(); if (!r.width || !r.height) return;
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  // холсты в реальном разрешении экрана: CSS-размер × devicePixelRatio, без ограничения
+  dpr = devicePixelRatio || 1;
   const first = !W; W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  k0 = Math.min(W / VW, H / VH); if (first) fit(); clamp(); draw();
+  if (first) fit(); else { const {t, b} = safeArea(); k0 = Math.min(W / VW, (b - t) / VH); }
+  clamp(); draw();
 }
+// смена devicePixelRatio (масштаб браузера, перенос окна на другой монитор) размер окна не меняет —
+// ловим её отдельно и пересчитываем холсты
+let dprMQ = null;
+function watchDpr() {
+  if (dprMQ) dprMQ.removeEventListener('change', onDpr);
+  dprMQ = matchMedia(`(resolution: ${devicePixelRatio}dppx)`); dprMQ.addEventListener('change', onDpr);
+}
+function onDpr() { resize(); watchDpr(); }
+watchDpr();
 const toMap = (sx, sy) => [cam.x + (sx - W / 2) / cam.k, cam.y + (sy - H / 2) / cam.k];
 function zoomAt(f, sx, sy) {
   const [ax, ay] = toMap(sx, sy); cam.k *= f; clamp();
@@ -346,7 +380,9 @@ function render2D() {
     }
     // границы: толщина в пикселях экрана, от масштаба не зависит
     edgeGroups(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(12,20,16,.32)'; ctx.lineWidth = .7 / k; ctx.stroke(thinPath);
+    // без WebGL плавность по каждой границе недоступна — гасим все тонкие границы по медианной провинции
+    const fade = Math.min(1, Math.max(0, (MED_SIDE * k - FADE[0]) / (FADE[1] - FADE[0])));
+    if (fade > 0) { ctx.strokeStyle = `rgba(12,20,16,${(.32 * fade).toFixed(3)})`; ctx.lineWidth = .7 / k; ctx.stroke(thinPath); }
     ctx.strokeStyle = 'rgba(14,26,34,.8)'; ctx.lineWidth = 1.3 / k; ctx.stroke(coastPath);
     ctx.strokeStyle = 'rgba(8,10,8,.9)'; ctx.lineWidth = 2.1 / k; ctx.stroke(thickPath);
     if (layer === 'nb') {
@@ -368,16 +404,7 @@ function render2D() {
     const x = Math.min(boxSel.x0, boxSel.x1), y = Math.min(boxSel.y0, boxSel.y1), w = Math.abs(boxSel.x1 - boxSel.x0), h = Math.abs(boxSel.y1 - boxSel.y0);
     ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
   }
-  if (layer !== 'pol') return;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  for (const L of countryLabels()) {
-    const fs = Math.min(34, Math.sqrt(L.area) * k / 6.5); if (fs < 10) continue;
-    const sx = (L.x - cam.x) * k + W / 2, sy = (L.y - cam.y) * k + H / 2;
-    if (sx < -300 || sx > W + 300 || sy < -60 || sy > H + 60) continue;
-    ctx.font = `${fs.toFixed(1)}px "Russo One", sans-serif`;
-    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(L.name, sx, sy);
-    ctx.fillStyle = '#fff'; ctx.fillText(L.name, sx, sy);
-  }
+  if (layer === 'pol') drawLabels(k);
 }
 // ---------- отрисовка на WebGL2 ----------
 // Геометрия строится один раз при загрузке: заливка всех провинций — один вершинный буфер (треугольники
@@ -388,6 +415,9 @@ function render2D() {
 // Тип границы (тонкая / толстая / береговая) шейдер определяет сам по номерам владельцев a и b.
 // Подписи, рамка выделения и слой «Соседи» — на прозрачном 2D-canvas поверх.
 const FL_HOVER = 1, FL_MULTI = 2, FL_SEL = 4, FL_AMB = 8;
+// границы провинций внутри страны: полностью видны, когда провинция на экране от 40 px, исчезают ниже 15 px
+const FADE = [15, 40];
+const MED_SIDE = (a => a[a.length >> 1] || 0)(D.provinces.map(p => Math.sqrt(p.area)).sort((x, y) => x - y));
 let GL = null;
 function initGL() {
   const can = $('gl');
@@ -424,9 +454,10 @@ function initGL() {
     }`);
   // границы: прямоугольник на отрезок, толщина в пикселях экрана
   const pLine = prog(`#version 300 es
-    in vec2 aQ; in vec2 aP0; in vec2 aP1; in vec2 aAB; in vec2 aD;
+    in vec2 aQ; in vec2 aP0; in vec2 aP1; in vec2 aAB; in vec2 aD; in float aS;
     uniform sampler2D uPal; uniform int uMode; uniform float uWidth; uniform int uOwner; uniform int uMask;
-    out float vAcross; out float vHalf; out float vDist; ${CAM}
+    uniform float uDpr; uniform vec2 uFade;
+    out float vAcross; out float vHalf; out float vDist; out float vFade; ${CAM}
     int ownerOf(float id) { vec4 t = texelFetch(uPal, ivec2(int(id), 1), 0); return int(t.r * 255. + .5) + 256 * int(t.g * 255. + .5); }
     int flagsOf(float id) { return int(texelFetch(uPal, ivec2(int(id), 1), 0).b * 255. + .5); }
     void main() {
@@ -437,20 +468,25 @@ function initGL() {
       else if (uMode == 2) keep = !coast && oa != ob;              // толстая: разные владельцы
       else if (uMode == 3) keep = (oa == uOwner) != (ob == uOwner && !coast);  // контур государства
       else keep = (flagsOf(aAB.x) & uMask) != 0 || (!coast && (flagsOf(aAB.y) & uMask) != 0);  // контур провинции
+      // границы провинций внутри страны гаснут, когда провинции (среднее двух соседних) мельче uFade.y px на экране
+      vFade = uMode == 0 && uFade.y > 0. ? smoothstep(uFade.x, uFade.y, aS * uCam.z) : 1.;
       vec2 s0 = toScreen(aP0), s1 = toScreen(aP1), d = s1 - s0;
       float len = length(d);
-      if (!keep || len < 1e-4) { gl_Position = vec4(2., 2., 2., 1.); return; }
+      if (!keep || vFade <= 0. || len < 1e-4) { gl_Position = vec4(2., 2., 2., 1.); return; }
       vec2 t = d / len, n = vec2(-t.y, t.x);
-      float w = max(uWidth, 1.), h = w * .5 + 1.;                  // +1 px на сглаживание края
+      // всё в CSS-пикселях; линия не тоньше одного физического пикселя, +1 физ. пиксель на мягкий край
+      float w = max(uWidth, 1. / uDpr), h = w * .5 + 1. / uDpr;
       vec2 s = mix(s0, s1, aQ.x) + n * aQ.y * h + t * (aQ.x * 2. - 1.) * w * .5;
       vAcross = aQ.y * h; vHalf = w * .5; vDist = mix(aD.x, aD.y, aQ.x) * uCam.z;
       gl_Position = toClip(s);
     }`, `#version 300 es
-    precision highp float; in float vAcross; in float vHalf; in float vDist;
-    uniform vec4 uColor; uniform float uWidth; uniform vec2 uDash; out vec4 o;
+    precision highp float; in float vAcross; in float vHalf; in float vDist; in float vFade;
+    uniform vec4 uColor; uniform float uWidth; uniform float uDpr; uniform vec2 uDash; out vec4 o;
     void main() {
       if (uDash.x > 0. && mod(vDist, uDash.x + uDash.y) > uDash.x) discard;
-      float a = clamp(vHalf + .5 - abs(vAcross), 0., 1.) * min(uWidth, 1.) * uColor.a;
+      // мягкий край шириной в один физический пиксель по расстоянию до оси линии;
+      // линия тоньше физического пикселя рисуется в пиксель, но прозрачнее
+      float a = clamp((vHalf - abs(vAcross)) * uDpr + .5, 0., 1.) * min(uWidth * uDpr, 1.) * uColor.a * vFade;
       o = vec4(uColor.rgb * a, a);
     }`);
 
@@ -482,12 +518,14 @@ function initGL() {
   const nFill = idx.length;
 
   // --- геометрия границ: по экземпляру на отрезок ---
-  const p0 = [], p1 = [], ab = [], dd = [];
+  const p0 = [], p1 = [], ab = [], dd = [], ss = [];
+  const pSide = id => P[id] ? Math.sqrt(P[id].area) : 0;   // «размер» провинции — сторона квадрата той же площади
   for (const e of EDGES) for (const ch of e.d.split('M').filter(Boolean)) {
+    const sz = e.b ? (pSide(e.a) + pSide(e.b)) / 2 : pSide(e.a);
     const pts = ch.split('L').map(q => q.split(',').map(Number)); let acc = 0;
     for (let i = 1; i < pts.length; i++) {
       const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-      p0.push(pts[i - 1][0], pts[i - 1][1]); p1.push(pts[i][0], pts[i][1]); ab.push(e.a, e.b); dd.push(acc, acc + l); acc += l;
+      p0.push(pts[i - 1][0], pts[i - 1][1]); p1.push(pts[i][0], pts[i][1]); ab.push(e.a, e.b); dd.push(acc, acc + l); ss.push(sz); acc += l;
     }
   }
   const vaoLine = gl.createVertexArray(); gl.bindVertexArray(vaoLine);
@@ -496,6 +534,7 @@ function initGL() {
   buf(new Float32Array(p1), gl.getAttribLocation(pLine.p, 'aP1'), 2, 1);
   buf(new Float32Array(ab), gl.getAttribLocation(pLine.p, 'aAB'), 2, 1);
   buf(new Float32Array(dd), gl.getAttribLocation(pLine.p, 'aD'), 2, 1);
+  buf(new Float32Array(ss), gl.getAttribLocation(pLine.p, 'aS'), 1, 1);
   const nSeg = p0.length / 2;
 
   const vaoImg = gl.createVertexArray(); gl.bindVertexArray(vaoImg);
@@ -562,6 +601,7 @@ function renderGL() {
   gl.bindTexture(gl.TEXTURE_2D, layer === 'id' ? (G.idTex || G.terrainTex) : G.terrainTex); gl.uniform1i(G.pImg.u.uTex, 0);
   gl.uniform4fv(G.pImg.u.uView, [VX, VY, VW, VH]); gl.bindVertexArray(G.vaoImg); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   const lines = (mode_, width, color, extra) => { gl.uniform1i(G.pLine.u.uMode, mode_); gl.uniform1f(G.pLine.u.uWidth, width); gl.uniform4fv(G.pLine.u.uColor, color);
+    gl.uniform1f(G.pLine.u.uDpr, dpr); gl.uniform2fv(G.pLine.u.uFade, (extra && extra.fade) || [0, 0]);
     gl.uniform2fv(G.pLine.u.uDash, (extra && extra.dash) || [0, 0]); gl.uniform1i(G.pLine.u.uOwner, (extra && extra.owner) || -1); gl.uniform1i(G.pLine.u.uMask, (extra && extra.mask) || 0);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, G.nSeg); };
   if (layer !== 'id') {
@@ -573,7 +613,7 @@ function renderGL() {
     gl.bindVertexArray(G.vaoFill); gl.drawElements(gl.TRIANGLES, G.nFill, gl.UNSIGNED_INT, 0);
     // 3) границы: тонкие, берег, толстые
     use(G.pLine); gl.bindVertexArray(G.vaoLine);
-    lines(0, .7, [12 / 255, 20 / 255, 16 / 255, .32]);
+    lines(0, .7, [12 / 255, 20 / 255, 16 / 255, .32], {fade: FADE});
     lines(1, 1.3, [14 / 255, 26 / 255, 34 / 255, .8]);
     lines(2, 2.1, [8 / 255, 10 / 255, 8 / 255, .9]);
   } else { use(G.pLine); gl.bindVertexArray(G.vaoLine); }
@@ -605,19 +645,47 @@ function drawBoxAndLabels(k) {
     ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
   }
   if (layer !== 'pol') return;
-  // подписи: положения из countryLabels() (пересчёт только при смене владельцев), в кадре — перенос по камере
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  if (layer === 'pol') drawLabels(k);
+}
+// Подписи государств. Текст рисуется заново на каждом кадре на 2D-холсте в разрешении экрана (× devicePixelRatio).
+// Размер шрифта (px экрана) — от площади части страны на экране: 11…36 px, меньше 11 — подпись скрыта.
+// Сначала ставятся главные части по убыванию площади, потом отдельные крупные части (колонии, острова) —
+// только если их шрифт не меньше LABEL_PART. Подпись, которая налезает на уже поставленную или на панель
+// с кнопками, пробует сдвинуться на строку вниз/вверх (оставаясь над своей страной), иначе пропускается.
+const LABEL_MIN = 11, LABEL_MAX = 36, LABEL_PART = 16, labelW = new Map();
+function drawLabels(k) {
+  const ui = uiRects(), placed = [];
+  const hit = (r, q) => r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0;
+  ctx.font = '100px "Russo One", sans-serif';
+  const cand = [];
   for (const L of countryLabels()) {
-    const fs = Math.min(34, Math.sqrt(L.area) * k / 6.5); if (fs < 10) continue;
+    const fs = Math.min(LABEL_MAX, Math.sqrt(L.area) * k / 6.5);
+    if (fs < (L.main ? LABEL_MIN : LABEL_PART)) continue;
     const sx = (L.x - cam.x) * k + W / 2, sy = (L.y - cam.y) * k + H / 2;
-    if (sx < -300 || sx > W + 300 || sy < -60 || sy > H + 60) continue;
-    ctx.font = `${fs.toFixed(1)}px "Russo One", sans-serif`;
-    ctx.lineWidth = Math.max(2.5, fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(L.name, sx, sy);
-    ctx.fillStyle = '#fff'; ctx.fillText(L.name, sx, sy);
+    if (sx < -400 || sx > W + 400 || sy < -60 || sy > H + 60) continue;
+    if (!labelW.has(L.name)) labelW.set(L.name, ctx.measureText(L.name).width / 100);
+    cand.push({L, fs, sx, sy, pr: (L.main ? 1e9 : 0) + L.area});
+  }
+  cand.sort((a, b) => b.pr - a.pr);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const c of cand) {
+    const w = labelW.get(c.L.name) * c.fs + c.fs / 2.5, h = c.fs * 1.15;
+    for (const dy of [0, h, -h]) {
+      const y = c.sy + dy, r = {x0: c.sx - w / 2, x1: c.sx + w / 2, y0: y - h / 2, y1: y + h / 2};
+      if (r.x0 < 2 || r.x1 > W - 2 || r.y0 < 2 || r.y1 > H - 2) continue;      // не обрезаем подпись краем окна
+      if (placed.some(q => hit(r, q)) || ui.some(q => hit(r, q))) continue;
+      if (dy) { const [mx, my] = toMap(c.sx, y), id = pick(mx, my); if (!id || scen.owners[id] !== c.L.cid) continue; }
+      placed.push(r);
+      ctx.font = `${c.fs.toFixed(1)}px "Russo One", sans-serif`;
+      ctx.lineWidth = Math.max(2.5, c.fs / 5); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(c.L.name, c.sx, y);
+      ctx.fillStyle = '#fff'; ctx.fillText(c.L.name, c.sx, y);
+      break;
+    }
   }
 }
 function render() {
   raf = 0;
+  if ((devicePixelRatio || 1) !== dpr) { resize(); watchDpr(); }   // запасная проверка, если событие смены DPR не пришло
   if (GL) { try { renderGL(); renderOverlay(); return; } catch (e) { console.error('WebGL: ', e); disableGL(); } }
   render2D();
 }
@@ -625,10 +693,9 @@ function disableGL() { GL = null; const c = $('gl'); if (c) c.style.display = 'n
 try { GL = initGL(); } catch (e) { console.error('WebGL2 недоступен, рисую через Canvas 2D:', e); GL = null; }
 if (!GL) disableGL();
 else $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); disableGL(); draw(); });
-// Подписи считаются заново только при изменении владельцев. Части государства, не связанные по суше
-// (Франция и Алжир), подписываются отдельно, если часть не меньше трети самой крупной; размер главной
-// подписи — от суммарной площади остальных провинций. Мелкие отдельные владения (Кипр, Мальта)
-// своей подписи не получают и центр масс главной части не сдвигают.
+// Места подписей считаются заново только при изменении владельцев. Государство делится на части, не связанные
+// по суше (метрополия, колонии, острова). Главная часть — с наибольшим числом провинций; остальные — кандидаты
+// на свою подпись, которая появится, только если часть крупная на экране (см. drawLabels).
 function countryLabels() {
   edgeGroups();
   if (labelCache) return labelCache;
@@ -644,11 +711,7 @@ function countryLabels() {
     }
     // главная часть — с наибольшим числом провинций (метрополия, а не пустыня колонии)
     comps.sort((a, b) => b.ids.length - a.ids.length || b.area - a.area);
-    const big = Math.max(...comps.map(q => q.area));
-    const own = comps.filter((cm, i) => i && cm.area >= big / 3);   // подписываются отдельно
-    const total = comps.reduce((a, q) => a + q.area, 0) - own.reduce((a, q) => a + q.area, 0);
     comps.forEach((cm, i) => {
-      if (i && !own.includes(cm)) return;
       let x = 0, y = 0;
       for (const q of cm.ids) { x += P[q].lx * P[q].area; y += P[q].ly * P[q].area; }
       x /= cm.area; y /= cm.area;
@@ -659,12 +722,12 @@ function countryLabels() {
         for (const q of cm.ids) { const d = (P[q].lx - x) ** 2 + (P[q].ly - y) ** 2; if (d < bd) { bd = d; best = q; } }
         x = P[best].lx; y = P[best].ly;
       }
-      out.push({name: c.name, x, y, area: i ? cm.area : total});
+      out.push({cid: c.id, name: c.name, x, y, area: cm.area, main: !i});
     });
   }
   return (labelCache = idPix ? out : null) || out;
 }
-document.fonts && document.fonts.ready.then(draw);
+document.fonts && document.fonts.ready.then(() => { labelW.clear(); draw(); });
 
 // ---------- мышь и касания ----------
 // Без инструмента: левая кнопка/палец двигает карту, клик выбирает провинцию, Ctrl+клик — добавить к выделению,

@@ -1,5 +1,5 @@
 [
-  {"tag": "GER", "name": "Германский рейх", "short": "Германия", "capital": "Берлин", "color": "#7d8471", "flag": {"type": "plain", "colors": ["#7d8471"]}},
+  {"tag": "GER", "name": "Германский рейх", "short": "Германия", "capital": "Берлин", "color": "#7d8471", "flag": {"type": "h", "colors": ["#000000", "#ffffff", "#dd0000"]}},
   {"tag": "FRA", "name": "Франция", "short": "Франция", "capital": "Париж", "color": "#4a7fd0", "flag": {"type": "v", "colors": ["#002395", "#ffffff", "#ed2939"]}},
   {"tag": "ENG", "name": "Великобритания", "short": "Британия", "capital": "Лондон", "color": "#c9444f", "flag": {"type": "uk", "colors": ["#012169", "#ffffff", "#c8102e"]}},
   {"tag": "IRE", "name": "Ирландия", "short": "Ирландия", "capital": "Дублин", "color": "#5fb565", "flag": {"type": "v", "colors": ["#169b62", "#ffffff", "#ff883e"]}},

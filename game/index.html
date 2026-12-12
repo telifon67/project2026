@@ -207,7 +207,9 @@ body:not(.scr-edit) .layers,body:not(.scr-edit) .zoom{display:none}
 body.scr-game #hud{display:flex}
 .hme{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);cursor:pointer;padding:4px 10px 4px 4px;border-radius:8px;min-height:44px}
 .hme:hover,.hbtn:hover{background:#ffffff14}.hme .fl{width:54px;height:36px;border-radius:3px}
-.hme b{font:400 18px "Russo One",sans-serif;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.hme{flex:none}.hme b{font:400 18px "Russo One",sans-serif;white-space:nowrap}
+@media (max-width:1150px){#modesBtn span+span{display:none}}
+.hst .inc{margin-inline-start:6px}.hst .inc.up{color:#5fd07a}.hst .inc.down{color:#ff6b5e}.hst .inc.zero{color:var(--mut)}
 .hstats{display:flex;gap:2px;margin-inline-start:6px}
 .hst{position:relative;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;font:700 15px "PT Sans",sans-serif;color:var(--ink);white-space:nowrap;cursor:default;min-height:40px;border:0;background:none}
 .hst svg{width:20px;height:20px;color:var(--gold);flex:none}.hst.stub span{color:var(--mut)}
@@ -2308,25 +2310,30 @@ const IC = {
 };
 const MODES = [['pol', 'Политическая', 'F1', 'Q'], ['ter', 'Рельеф', 'F2', 'W'], ['pop', 'Население', 'F3', 'E'], ['dev', 'Развитость', 'F4', 'R']];
 const STATS = [
-  {id: 'pop', icon: 'pop', name: 'Население', tip: 'Сумма населения всех провинций страны. Обновляется каждый игровой день.'},
-  {id: 'gold', icon: 'gold', name: 'Казна', tip: 'Деньги государства. Появится на шаге экономики.'},
-  {id: 'inc', icon: 'inc', name: 'Доход в месяц', tip: 'Доходы минус расходы за месяц. Появится на шаге экономики.'},
+  {id: 'money', icon: 'gold', name: 'Казна', tip: 'Казна — деньги государства. Рядом — доход за месяц: зелёный — прибыль, красный — убыток. Расшифровка доходов и расходов появится на шаге экономики.'},
   {id: 'stab', icon: 'stab', name: 'Стабильность', tip: 'Устойчивость власти и порядка в стране. Появится на шаге экономики.'},
 ];
-function myPopulation() {   // из партии (state): провинции, которыми владеет игрок
-  if (!gstate || !me) return 0;
-  const ow = gstate.owners, pr = gstate.provinces || {};
-  let s = 0; for (const k in ow) if (ow[k] === me) s += (pr[k] || pst(k)).population; return s;
+// казна и доход за месяц страны игрока из партии; пока экономики нет — null
+function myMoney() {
+  const e = gstate && gstate.economy && gstate.economy[me];
+  return {treasury: e && Number.isFinite(e.treasury) ? e.treasury : null, income: e && Number.isFinite(e.income) ? e.income : null};
+}
+function incomeHTML(v) {
+  if (!v) return '<span class="inc zero">±0</span>';
+  return v > 0 ? `<span class="inc up">+${fmtN(v)}</span>` : `<span class="inc down">−${fmtN(-v)}</span>`;
 }
 let hudKey = '';
 function updateHud() {
   if (scr !== 'game' || !me || !country(me)) return;
-  const c = country(me), vals = {pop: fmtN(myPopulation())};
-  const key = c.id + '|' + c.short + '|' + vals.pop + '|' + layer;
+  const c = country(me), m$ = myMoney();
+  const key = c.id + '|' + c.short + '|' + m$.treasury + '|' + m$.income + '|' + layer;
   if (key === hudKey) return; hudKey = key;
   $('hudMe').innerHTML = `${flagImg(c)}<b>${esc(c.short || c.name)}</b>`;
-  $('hudStats').innerHTML = STATS.map(st => { const v = vals[st.id];
-    return `<div class="hst${v ? '' : ' stub'}" tabindex="0" aria-label="${esc(st.name)}: ${v || 'пока нет'}">${IC[st.icon]}<span>${v || '—'}</span><div class="htip" role="tooltip"><b>${esc(st.name)}${v ? ': ' + v : ''}</b>${esc(st.tip)}</div></div>`; }).join('');
+  const tr = m$.treasury === null ? '—' : fmtN(m$.treasury), inc = m$.income || 0;
+  const incTxt = inc > 0 ? '+' + fmtN(inc) : inc < 0 ? '−' + fmtN(-inc) : '±0';
+  $('hudStats').innerHTML = STATS.map(st => {
+    if (st.id === 'money') return `<div class="hst${m$.treasury === null ? ' stub' : ''}" tabindex="0" aria-label="Казна ${tr}, доход за месяц ${incTxt}">${IC.gold}<span>${tr}</span>${incomeHTML(inc)}<div class="htip" role="tooltip"><b>Казна: ${tr}</b><b>Доход за месяц: ${incTxt}</b>${esc(st.tip)}</div></div>`;
+    return `<div class="hst stub" tabindex="0" aria-label="${esc(st.name)}: пока нет">${IC[st.icon]}<span>—</span><div class="htip" role="tooltip"><b>${esc(st.name)}</b>${esc(st.tip)}</div></div>`; }).join('');
   const m = MODES.find(x => x[0] === layer) || MODES[0];
   $('modesBtn').innerHTML = `${IC[m[0]]}<span>Режимы карты</span><span style="color:var(--mut);font-weight:400">· ${m[1]} ▾</span>`;
   if ($('modesPop').classList.contains('on')) $('modesPop').innerHTML = modesHTML();

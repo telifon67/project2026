@@ -63,7 +63,7 @@ def year_names(city, owners, rule):
 
 
 def assign(final, places, years, rules_path, capitals, out_dir):
-    """Возвращает {id провинции: {'name', 'names', 'cx', 'cy', 'cities'}}; пишет no_city.txt и historical_names.txt."""
+    """Возвращает {id провинции: {'name', 'names', 'cx', 'cy', 'cities', 'inside'}}; пишет no_city.txt и historical_names.txt."""
     geoms = [f['geom'] for f in final]
     tree = STRtree(geoms)
     inside = {f['id']: [] for f in final}
@@ -116,7 +116,8 @@ def assign(final, places, years, rules_path, capitals, out_dir):
             name, cx, cy = f['name'], f['lx'], f['ly']
             names = {str(y): name for y in years}
             no_city.append(f)
-        res[f['id']] = {'name': name, 'names': names, 'cx': round(cx, 1), 'cy': round(cy, 1), 'cities': cities}
+        res[f['id']] = {'name': name, 'names': names, 'cx': round(cx, 1), 'cy': round(cy, 1), 'cities': cities,
+                        'inside': inside[f['id']]}   # все города провинции — для распределения населения (province_stats.py)
     # уникальность: одинаковые названия главных городов — с уточнением региона, затем номером
     groups = {}
     for f in final:

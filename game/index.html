@@ -35,7 +35,7 @@ h1{font:400 24px/1.05 "Russo One",sans-serif;margin:0}
 #fade b{font:400 34px/1.15 "Russo One",sans-serif;color:#fff;text-align:center;padding:0 20px}
 #fade > *{opacity:0;transition:opacity .2s ease}#fade.title > *{opacity:1}
 header,#cpanel,.layers,.zoom,.tools,#zoomInfo,#banner,#cv{transition:opacity .3s ease}
-body.uiHide header,body.uiHide #cpanel,body.uiHide .layers,body.uiHide .zoom,body.uiHide .tools,body.uiHide #zoomInfo,body.uiHide #banner,body.uiHide #cv,body.uiHide #tip{opacity:0}
+body.uiHide header,body.uiHide #cpanel,body.uiHide .layers,body.uiHide .zoom,body.uiHide .tools,body.uiHide #zoomInfo,body.uiHide #banner,body.uiHide #cv,body.uiHide #tip,body.uiHide #clock{opacity:0}
 @media (prefers-reduced-motion:reduce){#fade,#fade > *,header,#cpanel,.layers,.zoom,.tools,#zoomInfo,#banner,#cv{transition:none}}
 .fl{width:30px;height:20px;border-radius:2px;box-shadow:0 0 0 1px #0008;flex:none;display:inline-block;background:#555;object-fit:cover}
 .fl.big{width:60px;height:40px}.fl.huge{width:96px;height:64px;border-radius:3px}
@@ -84,6 +84,30 @@ main.sideOff #sideHdl{inset-inline-end:0}
 #pickPop.on{display:block}#pickPop label{margin-top:8px}
 .fl.plus{display:inline-flex;align-items:center;justify-content:center;background:var(--panel2);color:var(--gold);font-weight:700}
 #wrap.add{cursor:pointer}
+/* панель времени (вкладка «Игра», правый верхний угол) */
+#clock{position:absolute;inset-inline-end:12px;top:12px;display:none;align-items:center;gap:6px;background:#08120de6;border:1px solid var(--line);border-radius:10px;padding:4px 6px 4px 12px;box-shadow:0 4px 16px #0008;z-index:2}
+#clock.on{display:flex}
+#clock .cdate{font:400 15px "Russo One",sans-serif;color:var(--ink);white-space:nowrap;min-width:13.2em;text-align:center;padding:4px 8px;border-radius:7px;transition:background-color .15s,color .15s}
+#clock .cdate small{display:block;font:700 11px "PT Sans",sans-serif;letter-spacing:.12em;color:var(--mut);height:0;overflow:hidden;transition:height .15s}
+#clock.paused .cdate{background:#5a1d16;color:#fff}#clock.paused .cdate small{height:14px;color:#ffb3a8}
+#clock button{border:0;background:none;color:var(--ink);cursor:pointer;border-radius:7px;min-height:36px;min-width:36px;display:flex;align-items:center;justify-content:center;padding:0 6px}
+#clock button:hover{background:var(--panel2)}#clock button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+#clock .cpause svg{width:18px;height:18px}
+#clock .speeds{display:flex;align-items:flex-end;gap:3px;padding:0 4px;height:36px}
+#clock .speeds button{min-width:0;width:16px;padding:0;align-items:flex-end;min-height:36px}
+#clock .speeds button i{display:block;width:10px;border-radius:2px;background:#2f4239;transition:background-color .12s}
+#clock .speeds button.on i{background:#7ed39a}#clock.lag .speeds button.on i{background:var(--gold)}
+#clock.paused .speeds button.on i{background:#6f8a7b}
+#clock .cpend{font-size:12px;color:var(--gold);padding:0 4px;white-space:nowrap}
+#clock .cgear svg{width:18px;height:18px}
+#apPop{position:absolute;inset-inline-end:12px;width:300px;background:#0e1813f7;border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 8px 28px #000b;display:none;z-index:3}
+#apPop.on{display:block;animation:popIn .15s ease-out}
+#apPop h3{font:400 15px "Russo One",sans-serif;margin:0 0 8px}
+#apPop label{display:flex;align-items:center;gap:10px;padding:6px 2px;cursor:pointer;font-size:15px}
+#apPop input{width:18px;height:18px;accent-color:var(--gold)}
+#apPop .hint{font-size:13px;margin:6px 0 0}
+#toast{position:absolute;inset-inline-end:12px;background:#2a1410f2;border:1px solid var(--acc);color:#fff;border-radius:10px;padding:8px 14px;font-size:15px;max-width:340px;display:none;z-index:3;box-shadow:0 6px 20px #000a}
+#toast.on{display:block;animation:popIn .15s ease-out}#toast b{display:block;font:400 14px "Russo One",sans-serif;color:#ffb3a8}
 #zoomInfo{position:absolute;inset-inline-end:12px;bottom:12px;background:#08120dcc;color:var(--mut);font:13px ui-monospace,monospace;padding:4px 8px;border-radius:6px;pointer-events:none}
 canvas{display:block;width:100%;height:100%}
 #gl{position:absolute;inset:0}#cv{position:relative}
@@ -162,7 +186,7 @@ button:not(:disabled):active{transform:scale(.97)}
 .provbox h3{margin-top:10px}.provbox .pname{font-weight:700;font-size:17px}
 @media (prefers-reduced-motion:reduce){
  #cpanel.on,#cpanel.closing,aside.in,aside.closing,.xf,.pop,#pickPop.on{animation:none}
- .tools,.tools.show,aside,main.sideOff aside,#cpanel,.hdl,.zoom{transition:none}
+ .tools,.tools.show,aside,main.sideOff aside,#cpanel,.hdl,.zoom,#clock .cdate,#clock .cdate small{transition:none}#apPop.on,#toast.on{animation:none}
  #wrap::after,button{transition:none}button:not(:disabled):active{transform:none}
 }
 </style>
@@ -207,6 +231,15 @@ button:not(:disabled):active{transform:scale(.97)}
     <div id="pickPop" role="dialog" aria-label="Страна для инструментов"></div>
     <div id="cpanel" role="dialog" aria-label="Государство"></div>
     <button id="cpHdl" class="hdl" aria-controls="cpanel"></button>
+    <div id="clock" role="group" aria-label="Игровое время">
+      <div class="cdate" id="cDate" aria-live="off"><span id="cDateT"></span><small>ПАУЗА</small></div>
+      <button class="cpause" id="cPause"></button>
+      <div class="speeds" id="cSpeeds" role="radiogroup" aria-label="Скорость"></div>
+      <span class="cpend" id="cPend" aria-live="polite"></span>
+      <button class="cgear" id="cGear" aria-haspopup="dialog" aria-expanded="false" aria-controls="apPop" title="Настройки автопаузы" aria-label="Настройки автопаузы"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    </div>
+    <div id="apPop" role="dialog" aria-label="Настройки автопаузы"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
     <div id="zoomInfo" aria-hidden="true"></div>
     <div id="banner"></div>
     <div class="zoom">
@@ -223,6 +256,7 @@ button:not(:disabled):active{transform:scale(.97)}
 <script src="map_migrations.js"></script>
 <script src="migrate.js"></script>
 <script src="lib/earcut.min.js"></script>
+<script src="time.js"></script>
 <script>
 {
 const D = window.MAP_DATA, [VX, VY, VW, VH] = D.view;
@@ -431,6 +465,91 @@ if (validScen(scen)) {
 if (!validScen(scen)) { scen = clone(D.scenario); scen.mapVersion = MAPV; }
 normCountries(scen);
 let me = null; try { me = localStorage.getItem(KEYME); } catch (e) {}
+
+// ---------- игровое время (game/time.js) ----------
+// Состояние партии (gstate) — отдельно от сценария: создаётся при выборе страны, стартует на паузе с даты
+// сценария 00:00. В редакторе время не идёт; изменение сценария в редакторе начинает партию заново.
+const GT = window.GameTime;
+const bus = GT.createBus();
+let gstate = null, clock = null, gameStale = false, simRaf = 0, clockShown = '', lagAt = 0;
+function newGame() {
+  gstate = GT.createState(scen, {me, seed: (Date.now() ^ 0x5eed) >>> 0});   // зерно — один раз при старте; в логике только GT.rngNext(state)
+  gameStale = false;
+  if (clock) clock.setState(gstate); else clock = GT.createClock(gstate, bus);
+  stopSim(); updateClock(true);
+}
+function simLoop(now) {
+  simRaf = 0;
+  if (!gstate || mode !== 'game' || gstate.paused) { updateClock(true); return; }
+  clock.frame(now); updateClock(false);
+  // будущее: всё, что движется между тиками, рисуется с clock.getTickAlpha() (интерполяция, а не рывки раз в тик)
+  simRaf = requestAnimationFrame(simLoop);
+}
+const startSim = () => { if (!simRaf) simRaf = requestAnimationFrame(simLoop); };
+const stopSim = () => { if (simRaf) cancelAnimationFrame(simRaf); simRaf = 0; };
+function setPaused(p) { if (!gstate || mode !== 'game') return; if (p) clock.pause(); else { hideToast(); clock.resume(); startSim(); } updateClock(true); }
+function setSpeed(sp) { if (!gstate) return; clock.setSpeed(sp); updateClock(true); }
+const SPEED_NAME = ['', 'Скорость 1', 'Скорость 2', 'Скорость 3', 'Скорость 4', 'Скорость 5 — максимальная'];
+const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg>';
+function updateClock(full) {
+  const el = $('clock'), on = mode === 'game' && !!gstate && !!me;
+  el.classList.toggle('on', on); if (!on) { $('apPop').classList.remove('on'); return; }
+  const txt = GT.formatDate(gstate.time);
+  if (txt !== clockShown) { $('cDateT').textContent = txt; clockShown = txt; }
+  const now = performance.now();
+  if (full || now - lagAt > 250) {
+    lagAt = now;
+    const act = clock.actual(now);
+    el.classList.toggle('lag', !gstate.paused && act.lagging);
+    el.title = !gstate.paused && act.lagging ? `Фактическая скорость ниже заданной: ×${act.mult.toFixed(1)} вместо ×${GT.SPEEDS[gstate.speed - 1]}` : '';
+    const n = gstate.pending.length; $('cPend').textContent = n ? `Приказов: ${n}` : '';
+  }
+  if (!full) return;
+  el.classList.toggle('paused', gstate.paused);
+  const pb = $('cPause'); pb.innerHTML = gstate.paused ? PLAY_ICON : PAUSE_ICON;
+  pb.setAttribute('aria-label', gstate.paused ? 'Продолжить (пробел)' : 'Пауза (пробел)'); pb.title = pb.getAttribute('aria-label');
+  $('cSpeeds').innerHTML = [1, 2, 3, 4, 5].map(i => `<button role="radio" data-speed="${i}" class="${i <= gstate.speed ? 'on' : ''}" aria-checked="${i === gstate.speed}" aria-label="${SPEED_NAME[i]}" title="${SPEED_NAME[i]} (клавиша ${i})"><i style="height:${8 + i * 4}px"></i></button>`).join('');
+}
+$('cPause').onclick = e => { setPaused(!gstate.paused); if (e.detail) e.currentTarget.blur(); };
+$('cSpeeds').onclick = e => { const b = e.target.closest('[data-speed]'); if (!b) return; setSpeed(+b.dataset.speed); if (e.detail) document.activeElement.blur(); };
+
+// автопауза: причины с переключателями, настройки — в localStorage
+const KEYAP = 'eu1939.autopause';
+const AP_REASONS = [
+  {id: 'war', name: 'Объявление войны мне или союзнику', def: true},
+  {id: 'capital', name: 'Потеря столицы', def: true},
+  {id: 'month', name: 'Начало месяца', def: false, note: 'для проверки'},
+];
+let AP = Object.fromEntries(AP_REASONS.map(r => [r.id, r.def]));
+try { AP = {...AP, ...JSON.parse(localStorage.getItem(KEYAP) || '{}')}; } catch (e) {}
+let toastT = 0;
+function hideToast() { clearTimeout(toastT); $('toast').classList.remove('on'); }
+function autoPause(reason, message) {
+  if (!AP[reason] || !gstate || gstate.paused) return false;
+  clock.pause(); updateClock(true);
+  const r = AP_REASONS.find(x => x.id === reason), t = $('toast');
+  t.innerHTML = `<b>Автопауза: ${esc(r ? r.name : reason)}</b>${esc(message || '')}`;
+  t.style.top = ($('clock').offsetTop + $('clock').offsetHeight + 8) + 'px'; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(hideToast, 6000);
+  return true;
+}
+function apHTML() {
+  return `<h3>Автопауза</h3>${AP_REASONS.map(r => `<label><input type="checkbox" data-ap="${r.id}" ${AP[r.id] ? 'checked' : ''}><span>${esc(r.name)}${r.note ? ` <small class="hint">(${esc(r.note)})</small>` : ''}</span></label>`).join('')}
+    <p class="hint">Игра сама ставит паузу и показывает причину. Причины «война» и «столица» заработают вместе с этими механиками.</p>`;
+}
+function toggleAp(open) {
+  const p = $('apPop'), g = $('cGear'); open = open === undefined ? !p.classList.contains('on') : open;
+  if (open) { p.innerHTML = apHTML(); p.style.top = ($('clock').offsetTop + $('clock').offsetHeight + 8) + 'px'; }
+  p.classList.toggle('on', open); g.setAttribute('aria-expanded', String(open));
+  if (open) { const f = p.querySelector('input'); if (f) f.focus(); }
+}
+$('cGear').onclick = e => { e.stopPropagation(); toggleAp(); };
+$('apPop').onchange = e => { const i = e.target.closest('[data-ap]'); if (!i) return; AP[i.dataset.ap] = i.checked; try { localStorage.setItem(KEYAP, JSON.stringify(AP)); } catch (err) {} };
+document.addEventListener('pointerdown', e => { if ($('apPop').classList.contains('on') && !e.target.closest('#apPop,#cGear')) toggleAp(false); });
+
+// подписчики-заглушки: раз в месяц — дата в консоль и автопауза «Начало месяца» (по умолчанию выключена)
+bus.onMonth(st => { console.log('[время] ' + GT.formatDay(st.time)); autoPause('month', GT.formatDay(st.time)); });
 const country = id => (countries(), cCache.map.get(id));
 const ownerOf = pid => country(scen.owners[pid]);
 const provsOf = cid => Object.keys(scen.owners).filter(k => scen.owners[k] === cid).map(Number).filter(k => P[k]);
@@ -450,7 +569,7 @@ function setLord(cid, lord, type) {   // lord = null — сделать неза
   else { delete e.overlord; delete e.subjectType; }
   save();
 }
-function save() { scen.mapVersion = MAPV; ownersVer++; cVer++; try { localStorage.setItem(KEY, JSON.stringify(scen)); } catch (e) {} }
+function save() { scen.mapVersion = MAPV; ownersVer++; cVer++; gameStale = true; try { localStorage.setItem(KEY, JSON.stringify(scen)); } catch (e) {} }
 const undo = [];
 function snap() { undo.push(JSON.stringify(scen)); if (undo.length > 60) undo.shift(); }
 function doUndo() { if (!undo.length) return; scen = JSON.parse(undo.pop()); flagCache.clear(); save(); refresh(); }
@@ -541,7 +660,7 @@ let W = 0, H = 0, dpr = 1, k0 = 1, cam = {x: VX + VW / 2, y: VY + VH / 2, k: 1};
 // Нужна, чтобы «вся карта» помещалась между панелями, а подписи не уходили под кнопки.
 function uiRects() {
   const w = wrap.getBoundingClientRect(), out = [];
-  for (const el of wrap.querySelectorAll('.layers,.tools,.zoom,#banner,#pickPop')) {
+  for (const el of wrap.querySelectorAll('.layers,.tools,.zoom,#banner,#pickPop,#clock')) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el); if (!r.width || !r.height || cs.display === 'none' || (el.classList.contains('tools') && !el.classList.contains('show'))) continue;
     out.push({x0: r.left - w.left, y0: r.top - w.top, x1: r.right - w.left, y1: r.bottom - w.top});
   }
@@ -1363,8 +1482,18 @@ $('zin').onclick = () => zoomAt(1.5, W / 2, H / 2);
 $('zout').onclick = () => zoomAt(1 / 1.5, W / 2, H / 2);
 $('zfit').onclick = () => { fit(); draw(); };
 $('credBtn').onclick = () => $('credits').showModal();
+addEventListener('keyup', e => { if (e.code === 'Space' && mode === 'game' && gstate && me && !(e.target.closest && e.target.closest('input,textarea,select'))) e.preventDefault(); });
 addEventListener('keydown', e => {
   if ($('credits').open) return;   // Esc закроет окно «Авторы и источники» само
+  if (e.key === 'Escape' && $('apPop').classList.contains('on')) { toggleAp(false); $('cGear').focus(); return; }
+  // время: пробел — пауза, 1–5 — скорость, +/− — быстрее/медленнее (только в игре, когда страна выбрана)
+  if (mode === 'game' && gstate && me && !busy && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.closest && e.target.closest('input,textarea,select'))) {
+    // пробел — всегда пауза (как в HOI4), даже если фокус на кнопке; нажатие кнопки пробелом гасим и в keyup
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setPaused(!gstate.paused); return; }
+    if (/^[1-5]$/.test(e.key)) { e.preventDefault(); setSpeed(+e.key); return; }
+    if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') { e.preventDefault(); clock.faster(); updateClock(true); return; }
+    if (e.key === '-' || e.key === '−' || e.code === 'NumpadSubtract') { e.preventDefault(); clock.slower(); updateClock(true); return; }
+  }
   const typing = e.target.closest && e.target.closest('input,textarea,select');
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && mode === 'edit' && !typing) { e.preventDefault(); doUndo(); }
   if (mode === 'edit' && toolsOn && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1376,6 +1505,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && mode === 'edit' && !typing) exitToScenario();
 });
 const ro = new ResizeObserver(resize); ro.observe(wrap);
+
 
 // ---------- сворачивание боковых панелей ----------
 // Правая панель редактора уезжает вправо, левая панель страны в игре — влево. Карта растягивается сразу при
@@ -1418,9 +1548,12 @@ applyFold(false);
 $('tGame').onclick = () => setMode('game');
 $('tEdit').onclick = () => setMode('edit');
 function setMode(m) {
+  if (m !== 'game' && gstate && !gstate.paused) { clock.pause(); stopSim(); }   // в редакторе время не идёт
+  hideToast();
   endStroke(); mode = m; tool = null; toolsOn = false; multi.clear(); form = null; panelView = null; picker = null; if (m === 'game') sel = null;
   if (m === 'game' && (layer === 'id' || layer === 'nb')) layer = 'pol';
   $('tGame').classList.toggle('on', m === 'game'); $('tEdit').classList.toggle('on', m === 'edit');
+  if (m === 'game' && me && (!gstate || gameStale || gstate.me !== me)) newGame();   // сценарий менялся — партия заново, на паузе
   refresh();
 }
 $('layers').onclick = e => { const b = e.target.closest('[data-layer]'); if (b) { layer = b.dataset.layer; refresh(); } };
@@ -1610,6 +1743,8 @@ function refresh() {
     const l = $('layers'); cp.style.top = (l.offsetTop + l.offsetHeight + 8) + 'px';
   } else if (cp.classList.contains('on')) closeAnimated(cp, () => { cp.classList.remove('on'); cp.innerHTML = ''; }, 120);
   wrap.classList.toggle('cp', cpOn); if (cpOn) placeCpHdl();
+  if (mode === 'game' && me && (!gstate || gstate.me !== me)) newGame();
+  updateClock(true);
   bindPanel(); bindPicker(); draw();
 }
 
@@ -1631,7 +1766,7 @@ function centerOn(cid) {   // камера на страну: рамка по ц
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function chooseCountry(cid) {
   const c = country(cid); if (!c || busy) return;
-  const apply = () => { me = cid; try { localStorage.setItem(KEYME, me); } catch (e) {} selC = null; tip.style.display = 'none'; centerOn(cid); refresh(); };
+  const apply = () => { me = cid; try { localStorage.setItem(KEYME, me); } catch (e) {} selC = null; tip.style.display = 'none'; centerOn(cid); newGame(); refresh(); };
   if (reducedMotion.matches) { apply(); return; }
   busy = true;
   const fd = $('fade'); fd.innerHTML = `${flagImg(c)}<b>${esc(c.name)}</b>`; fd.classList.remove('out', 'title');

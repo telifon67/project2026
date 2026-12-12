@@ -1,0 +1,8 @@
+[
+{"id": "puppet", "name": "Марионетка"},
+{"id": "dominion", "name": "Доминион"},
+{"id": "colony", "name": "Колония"},
+{"id": "protectorate", "name": "Протекторат"},
+{"id": "mandate", "name": "Мандат"},
+{"id": "reichskommissariat", "name": "Рейхскомиссариат"}
+]

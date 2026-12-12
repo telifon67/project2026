@@ -1162,6 +1162,30 @@ def load_countries():
     return base
 
 
+# Типы зависимости — game/data/subject_types.json ([{id, name}], дополняется руками); копия в MAP_DATA.subjectTypes.
+SUBJECT_TYPES_JSON = os.path.join(ROOT, 'game', 'data', 'subject_types.json')
+# Зависимые государства сценариев: tag → (tag сюзерена, id типа зависимости). Только страны, которые есть на карте.
+_SUBJ_COMMON = {
+    'IRE': ('ENG', 'dominion'),      # Ирландия — доминион Британского содружества (формально до 1949)
+    'SYR': ('FRA', 'mandate'),       # Сирия и Ливан — мандат Франции (Лига Наций)
+    'PAL': ('ENG', 'mandate'),       # Палестина (с Трансиорданией) — мандат Великобритании
+    'KUW': ('ENG', 'protectorate'),  # Кувейт — британский протекторат (1899–1961)
+}
+SUBJECTS = {
+    1936: dict(_SUBJ_COMMON),
+    1939: {**_SUBJ_COMMON,
+           'SLO': ('GER', 'puppet')},  # Словацкое государство — марионетка Германии с марта 1939
+}
+
+
+def load_subject_types():
+    types = json.load(open(SUBJECT_TYPES_JSON, encoding='utf-8'))
+    ids = [t['id'] for t in types]
+    if len(set(ids)) != len(ids):
+        sys.exit(f'В {SUBJECT_TYPES_JSON} повторяются id')
+    return types
+
+
 def ring_pts(r):
     """Кольцо → целые координаты ×10 (точность 0,1 ед.) без повторов подряд и без замыкающей точки."""
     out = []
@@ -1279,6 +1303,8 @@ def export_game(game):
 
     # сценарии 1936 и 1939: страны — ссылки на базу по tag, порядок — как в базе
     base = load_countries()
+    subj_types = load_subject_types()
+    type_ids = {t['id'] for t in subj_types}
     order = [c['tag'] for c in base]
     scenarios = []
     for y in (1936, 1939):
@@ -1287,6 +1313,11 @@ def export_game(game):
         missing = sorted(present - set(order))
         cs = [{'tag': t} for t in order if t in present]
         cs += [{'tag': t, 'name': t, 'color': '#888888', 'flag': {'type': 'plain', 'colors': ['#888888']}, 'custom': True} for t in missing]
+        for c in cs:
+            if c['tag'] in SUBJECTS[y]:
+                lord, typ = SUBJECTS[y][c['tag']]
+                assert lord in present and typ in type_ids, (y, c['tag'], lord, typ)
+                c['overlord'], c['subjectType'] = lord, typ
         name, date = SCEN_DATES[y]
         scenarios.append({'name': name, 'date': date, 'year': y, 'countries': cs, 'owners': owners})
         print(f'  сценарий {y}: государств {len(cs)}' + (f', нет в базе стран: {", ".join(missing)}' if missing else ''))
@@ -1308,7 +1339,7 @@ def export_game(game):
         s['mapVersion'] = mv
     data = {'mapVersion': mv, 'view': [VX, VY, VW, VH], 'idScale': IDS, 'provinces': provinces,
             'edges': edges, 'background': bg, 'graticule': ''.join(grat),
-            'countries': base, 'scenario': scenarios[0], 'scenarios': scenarios}
+            'countries': base, 'subjectTypes': subj_types, 'scenario': scenarios[0], 'scenarios': scenarios}
     with open(os.path.join(game, 'map_data.js'), 'w', encoding='utf-8') as fh:
         fh.write('// Сгенерировано tools/build_provinces.py. Провинции: Natural Earth admin-1; исторические границы: '
                  'historical-basemaps (GPL-3.0) с правками.\n')

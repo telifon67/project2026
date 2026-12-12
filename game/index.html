@@ -1698,12 +1698,14 @@ function act(a, b) {
 }
 
 resize(); refresh();
-fetch('data/countries.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).then(list => {
+// свежие data/*.json читаются только через сервер; без него (file://) — копии из map_data.js, без лишних ошибок
+const getJSON = u => location.protocol === 'file:' ? Promise.resolve(null) : fetch(u, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
+getJSON('data/countries.json').then(list => {
   if (Array.isArray(list) && list.length && !sameJ(list, D.countries)) { setBase(list); normCountries(scen); flagCache.clear(); refresh(); }
 }).catch(() => {});
-Promise.all(['data/province_names.json', 'data/province_names_overrides.json'].map(u => fetch(u, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null)))
+Promise.all(['data/province_names.json', 'data/province_names_overrides.json'].map(getJSON))
   .then(([gen, ov]) => { if (gen && typeof gen === 'object') { PNAMES = mergeNames(gen, ov || {}); pnVer++; refresh(); } });
-fetch('data/subject_types.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).then(list => {
+getJSON('data/subject_types.json').then(list => {
   if (Array.isArray(list) && list.length && !sameJ(list, D.subjectTypes)) { setSubjTypes(list); refresh(); }
 }).catch(() => {});   // без сервера (file://) остаётся копия базы из map_data.js
 }

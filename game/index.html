@@ -470,7 +470,7 @@ function render2D() {
 // «палитры» N×2: строка 0 — цвет заливки владельца и альфа, строка 1 — номер владельца и флаги провинции
 // (подсветка, выделение…). Смена владельца или флага — обновление одного пикселя, без пересборки буферов.
 // Тип границы (тонкая / толстая / береговая) шейдер определяет сам по номерам владельцев a и b.
-// Подписи, рамка выделения и слой «Соседи» — на прозрачном 2D-canvas поверх.
+// Подписи государств — тоже WebGL (квады букв из SDF-атласа). Рамка выделения и слой «Соседи» — на прозрачном 2D-canvas поверх.
 const FL_HOVER = 1, FL_MULTI = 2, FL_SEL = 4, FL_AMB = 8;
 // границы провинций внутри страны: полностью видны, когда провинция на экране от 40 px, исчезают ниже 15 px
 const FADE = [15, 40];
@@ -596,6 +596,22 @@ function initGL() {
   buf(new Float32Array(ss), gl.getAttribLocation(pLine.p, 'aS'), 1, 1);
   const nSeg = p0.length / 2;
 
+  // подписи государств: квад на букву, буква — из SDF-атласа; заливка и светлый ореол — два порога расстояния
+  const pLbl = prog(`#version 300 es
+    in vec2 aP; in vec2 aUV; in float aFs; out vec2 vUV; out float vPx; ${CAM}
+    void main() { vUV = aUV; vPx = aFs * uCam.z; gl_Position = toClip(toScreen(aP)); }`, `#version 300 es
+    precision highp float; in vec2 vUV; in float vPx; uniform sampler2D uAtlas; uniform vec2 uSdf; uniform vec4 uFade; out vec4 o;
+    void main() {
+      float z = smoothstep(uFade.x, uFade.y, vPx) * (1. - smoothstep(uFade.z, uFade.w, vPx));   // прозрачность по зуму
+      if (z <= 0.) discard;
+      float sd = texture(uAtlas, vUV).r, w = max(fwidth(sd) * .75, 1e-4);
+      float fa = smoothstep(.5 - w, .5 + w, sd);
+      // ореол — как обводка 2D: половина ширины линии max(1, 6% размера), не больше 2 px; в единицах SDF
+      float hs = clamp(vPx * .03, .5, 2.) * uSdf.x / (vPx * 2. * uSdf.y);
+      float ha = smoothstep(.5 - hs - w, .5 - hs + w, sd);
+      vec4 F = vec4(vec3(14., 12., 10.) / 255. * .62 * fa, .62 * fa), Hl = vec4(vec3(1., .98, .92) * .32 * ha, .32 * ha);
+      o = (F + Hl * (1. - F.a)) * z;
+    }`);
   const vaoImg = gl.createVertexArray(); gl.bindVertexArray(vaoImg);
   buf(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.getAttribLocation(pImg.p, 'aP'), 2);
   gl.bindVertexArray(null);
@@ -614,7 +630,7 @@ function initGL() {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, pal);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  return {gl, can, pImg, pFill, pLine, vaoFill, vaoLine, vaoImg, nFill, nSeg, tex, terrainTex: null, idTex: null, palTex, pal, want, N, cIndex: new Map()};
+  return {gl, can, pImg, pFill, pLine, pLbl, vaoFill, vaoLine, vaoImg, nFill, nSeg, tex, atlas: null, vaoLbl: null, nLbl: 0, lblFor: null, terrainTex: null, idTex: null, palTex, pal, want, N, cIndex: new Map()};
 }
 
 // палитра: желаемое состояние каждой провинции → обновить только изменившиеся пиксели
@@ -683,9 +699,19 @@ function renderGL() {
   if (multi.size) lines(4, 1.6, [1, 1, 1, 1], {mask: FL_MULTI, dash: [3, 2]});
   if (panelView === 'migr' && migReport) lines(4, 2, hex4('#ffc93c', 1), {mask: FL_AMB, dash: [3, 2]});
   if (sel) lines(4, 2.6, [1, 1, 1, 1], {mask: FL_SEL});
+  // 5) подписи государств: буферы пересобираются только при пересчёте кривых, здесь — один вызов отрисовки
+  if (layer === 'pol') {
+    ensureLabels();
+    if (labels && G.lblFor !== labels) buildLabelGL(G);
+    if (G.nLbl) {
+      use(G.pLbl); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.atlas.tex); gl.uniform1i(G.pLbl.u.uAtlas, 2);
+      gl.uniform2f(G.pLbl.u.uSdf, SDF_EM, SDF_R); gl.uniform4fv(G.pLbl.u.uFade, LBL_FADE);
+      gl.bindVertexArray(G.vaoLbl); gl.drawArrays(gl.TRIANGLES, 0, G.nLbl);
+    }
+  }
   gl.bindVertexArray(null);
 }
-// 2D-слой поверх WebGL: подписи, рамка выделения, слой «Соседи»
+// 2D-слой поверх WebGL: рамка выделения и слой «Соседи» (подписи здесь только в запасном варианте без WebGL)
 function renderOverlay() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   if (!ready) return;
@@ -697,14 +723,14 @@ function renderOverlay() {
     for (const p of D.provinces) { ctx.beginPath(); ctx.arc(p.lx, p.ly, 1.8 / k, 0, 7); ctx.fill(); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  drawBoxAndLabels(k);
+  drawBoxAndLabels(k, false);
 }
-function drawBoxAndLabels(k) {
+function drawBoxAndLabels(k, withLabels = true) {
   if (boxSel) {
     const x = Math.min(boxSel.x0, boxSel.x1), y = Math.min(boxSel.y0, boxSel.y1), w = Math.abs(boxSel.x1 - boxSel.x0), h = Math.abs(boxSel.y1 - boxSel.y0);
     ctx.fillStyle = 'rgba(255,201,60,.12)'; ctx.fillRect(x, y, w, h); ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
   }
-  if (layer === 'pol') drawLabels(k);
+  if (layer === 'pol' && withLabels) drawLabels(k);
 }
 // ---------- подписи государств в стиле «лежат на карте» ----------
 // Для каждой части государства (крупнейшая связная часть; другие части — если их площадь больше 25% крупнейшей)
@@ -713,7 +739,7 @@ function drawBoxAndLabels(k) {
 // обрезанная до центральных ~80% длины. Размер букв в единицах карты — 60% средней «толщины» территории поперёк
 // оси, межбуквенный интервал растягивает текст на длину кривой. Каждый кадр буквы ставятся по готовой кривой
 // с поворотом по касательной; при зуме подпись масштабируется вместе с картой.
-const LBL_MIN_PX = 9, LBL_MAX_PX = 120, LBL_PART = .25, LBL_BINS = 28, LBL_FONT = '"Russo One", sans-serif';
+const LBL_MIN_PX = 9, LBL_PART = .25, LBL_BINS = 28, LBL_FONT = '"Russo One", sans-serif';
 let grid = null, labels = null, labelsKey = '', labelsWant = '', labelsTimer = 0;
 function buildGrid() { // клетка 1×1 единица карты → номер провинции (по центру клетки служебной карты)
   const s = D.idScale, w = idCanvas.width, gw = Math.floor(w / s), gh = Math.floor(idCanvas.height / s), g = new Uint16Array(gw * gh);
@@ -839,25 +865,32 @@ function curveAt(L, s) {
   const ax = pts[lo * 2], ay = pts[lo * 2 + 1], bx = pts[hi * 2], by = pts[hi * 2 + 1];
   return [ax + (bx - ax) * t, ay + (by - ay) * t, Math.atan2(by - ay, bx - ax)];
 }
-function drawLabels(k) {
-  // пересчёт линий подписей — только после смены владельцев или стран, с задержкой 200 мс
-  const key = ownersVer + '|' + cVer + '|' + !!idPix;
+// Прозрачность подписи по экранному размеру шрифта (px): появляется около 9 px, плавно гаснет между 90 и 130 px.
+const LBL_FADE = [LBL_MIN_PX - 1, LBL_MIN_PX + 1, 90, 130];
+const lblAlpha = px => { const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return sm(LBL_FADE[0], LBL_FADE[1], px) * (1 - sm(LBL_FADE[2], LBL_FADE[3], px)); };
+// пересчёт линий подписей — только после смены владельцев или стран, с задержкой 200 мс
+function ensureLabels() {
+  const key = ownersVer + '|' + cVer + '|' + !!idPix + '|' + fontVer;
   if (key !== labelsKey && key !== labelsWant) {
     labelsWant = key; clearTimeout(labelsTimer);
     labelsTimer = setTimeout(() => { const r = computeLabels(); if (r) { labels = r; labelsKey = labelsWant; } else labelsWant = ''; draw(); }, labels ? 200 : 0);
   }
+}
+// запасной вариант без WebGL: те же подписи текстом Canvas 2D
+function drawLabels(k) {
+  ensureLabels();
   if (!labels) return;
-  const vis = [], plates = [];
+  const vis = [];
   for (const L of labels) {
-    const fpx = L.fs * k; if (fpx < LBL_MIN_PX) continue;
-    if (fpx > LBL_MAX_PX) { plates.push(L); continue; }      // сильно приблизились — вместо огромных букв мелкая плашка
+    const fpx = L.fs * k, al = lblAlpha(fpx); if (al <= 0) continue;
     const [ax, ay] = [(L.box[0] - cam.x) * k + W / 2, (L.box[1] - cam.y) * k + H / 2], [bx, by] = [(L.box[2] - cam.x) * k + W / 2, (L.box[3] - cam.y) * k + H / 2];
     if (bx < 0 || ax > W || by < 0 || ay > H) continue;
-    vis.push([L, fpx]);
+    vis.push([L, fpx, al]);
   }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  for (const pass of [0, 1]) for (const [L, fpx] of vis) {   // сначала светлые ореолы всех букв, потом тёмные буквы
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = `${fpx.toFixed(1)}px ${LBL_FONT}`;
+  for (const pass of [0, 1]) for (const [L, fpx, al] of vis) {   // сначала светлые ореолы всех букв, потом тёмные буквы
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = `${fpx.toFixed(1)}px ${LBL_FONT}`; ctx.globalAlpha = al;
     if (pass) ctx.fillStyle = 'rgba(14,12,10,.62)';
     else { ctx.strokeStyle = 'rgba(255,250,235,.32)'; ctx.lineWidth = Math.min(4, Math.max(1, fpx * .06)); }
     for (let i = 0; i < L.text.length; i++) {
@@ -867,15 +900,83 @@ function drawLabels(k) {
       if (pass) ctx.fillText(L.text[i], 0, 0); else ctx.strokeText(L.text[i], 0, 0);
     }
   }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // плашка: середина кривой, 13 px, горизонтально; только если середина на экране
-  ctx.font = `13px ${LBL_FONT}`; ctx.lineWidth = 3;
-  for (const L of plates) {
-    const [mx, my] = curveAt(L, L.cum[L.M] / 2), sx = (mx - cam.x) * k + W / 2, sy = (my - cam.y) * k + H / 2;
-    if (sx < 40 || sx > W - 40 || sy < 20 || sy > H - 20) continue;
-    const t = L.text.join('');
-    ctx.strokeStyle = 'rgba(255,250,235,.45)'; ctx.strokeText(t, sx, sy); ctx.fillStyle = 'rgba(14,12,10,.75)'; ctx.fillText(t, sx, sy);
+  ctx.globalAlpha = 1; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+// ---------- SDF-атлас шрифта для подписей в WebGL ----------
+// Все нужные символы один раз рисуются шрифтом подписей (SDF_EM px) в клетки атласа, по каждой клетке считается
+// поле расстояний до края буквы (точное евклидово преобразование расстояний, Felzenszwalb–Huttenlocher):
+// значение 0,5 — край, больше — внутри; SDF_R пикселей атласа — размах поля. Пересобирается после загрузки шрифта.
+const SDF_EM = 56, SDF_R = 10, SDF_CELL = 96;
+const SDF_CHARS = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяІЇЄҐіїєґ' +
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?-–—()«»"\'/&+№';
+let fontVer = 0;
+function edt1d(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -1e20; z[1] = 1e20;
+  for (let q = 1; q < n; q++) {
+    let sx = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (sx <= z[k]) { k--; sx = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    k++; v[k] = q; z[k] = sx; z[k + 1] = 1e20;
   }
+  for (let q = 0, j = 0; q < n; q++) { while (z[j + 1] < q) j++; d[q] = (q - v[j]) * (q - v[j]) + f[v[j]]; }
+}
+function edt2d(g, w, h) { // квадраты расстояний до ближайшей «нулевой» клетки, на месте
+  const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; edt1d(f, h, d, v, z); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; edt1d(f, w, d, v, z); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
+}
+function buildAtlas(G) {
+  const gl = G.gl, C = SDF_CELL, chars = [...new Set(SDF_CHARS)], cols = 16, rows = Math.ceil(chars.length / cols);
+  const AW = cols * C, AH = rows * C, data = new Uint8Array(AW * AH), glyphs = new Map();
+  const cv2 = document.createElement('canvas'); cv2.width = C; cv2.height = C;
+  const g2 = cv2.getContext('2d', {willReadFrequently: true});
+  g2.font = `${SDF_EM}px ${LBL_FONT}`; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillStyle = '#fff';
+  const outer = new Float64Array(C * C), inner = new Float64Array(C * C);
+  chars.forEach((ch, n) => {
+    g2.clearRect(0, 0, C, C); g2.fillText(ch, C / 2, C / 2);
+    const px = g2.getImageData(0, 0, C, C).data;
+    for (let i = 0; i < C * C; i++) {
+      const a = px[i * 4 + 3] / 255;
+      outer[i] = a >= 1 ? 0 : a <= 0 ? 1e20 : Math.max(0, .5 - a) ** 2;
+      inner[i] = a >= 1 ? 1e20 : a <= 0 ? 0 : Math.max(0, a - .5) ** 2;
+    }
+    edt2d(outer, C, C); edt2d(inner, C, C);
+    const ox = (n % cols) * C, oy = Math.floor(n / cols) * C;
+    for (let y = 0; y < C; y++) for (let x = 0; x < C; x++) {
+      const i = y * C + x, dist = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
+      data[(oy + y) * AW + ox + x] = Math.max(0, Math.min(255, Math.round((.5 - dist / (2 * SDF_R)) * 255)));
+    }
+    glyphs.set(ch, [ox / AW, oy / AH, (ox + C) / AW, (oy + C) / AH]);
+  });
+  if (G.atlas) gl.deleteTexture(G.atlas.tex);
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, AW, AH, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  G.atlas = {tex, glyphs, font: fontVer};
+}
+// квады букв в координатах карты: центр и поворот — по готовой кривой подписи, размер клетки — от размера шрифта
+function buildLabelGL(G) {
+  const gl = G.gl;
+  if (!G.atlas || G.atlas.font !== fontVer) buildAtlas(G);
+  const pos = [], uv = [], fsz = [], half = SDF_CELL / 2 / SDF_EM;
+  for (const L of labels) for (let i = 0; i < L.text.length; i++) {
+    const t = G.atlas.glyphs.get(L.text[i]); if (!t) continue;
+    const [mx, my, a] = curveAt(L, L.pos[i]), c = Math.cos(a), sn = Math.sin(a), h = half * L.fs;
+    const q = [[-h, -h, t[0], t[1]], [h, -h, t[2], t[1]], [h, h, t[2], t[3]], [-h, h, t[0], t[3]]];
+    for (const j of [0, 1, 2, 0, 2, 3]) { const [x, y, u, v] = q[j]; pos.push(mx + x * c - y * sn, my + x * sn + y * c); uv.push(u, v); fsz.push(L.fs); }
+  }
+  if (!G.vaoLbl) {
+    G.vaoLbl = gl.createVertexArray(); gl.bindVertexArray(G.vaoLbl); G.lblBufs = [];
+    for (const [name, size] of [['aP', 2], ['aUV', 2], ['aFs', 1]]) {
+      const b = gl.createBuffer(), loc = gl.getAttribLocation(G.pLbl.p, name); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); G.lblBufs.push(b);
+    }
+    gl.bindVertexArray(null);
+  }
+  [pos, uv, fsz].forEach((arr, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, G.lblBufs[i]); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); });
+  G.nLbl = fsz.length; G.lblFor = labels;
 }
 function render() {
   raf = 0;
@@ -887,7 +988,7 @@ function disableGL() { GL = null; const c = $('gl'); if (c) c.style.display = 'n
 try { GL = initGL(); } catch (e) { console.error('WebGL2 недоступен, рисую через Canvas 2D:', e); GL = null; }
 if (!GL) disableGL();
 else $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); disableGL(); draw(); });
-document.fonts && document.fonts.ready.then(() => { labelsKey = labelsWant = ''; draw(); });   // ширина букв — по загруженному шрифту
+document.fonts && document.fonts.ready.then(() => { fontVer++; draw(); });   // ширина букв и атлас — по загруженному шрифту
 
 // ---------- мышь и касания ----------
 // Без инструмента: левая кнопка/палец двигает карту, клик выбирает провинцию, Ctrl+клик — добавить к выделению,

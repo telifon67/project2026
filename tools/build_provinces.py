@@ -900,7 +900,7 @@ for i in units:
     geom = shapely.coverage_union_all(faces[u['faces']])
     geom = unary_union(polys_of(shapely.make_valid(geom)))
     name_key, name = max(u['names'], key=u['names'].get)
-    base = {'cell': u['cell'], 'country': u_country(u), 'key': name_key, 'name': name,
+    base = {'cell': u['cell'], 'country': u_country(u), 'key': name_key, 'name': name, 'rname': name,
             'region': u['region'], 'keys': sorted(u['keys'])}
     mx = REGIONS[u['region']][2]
     if geom.area > mx:
@@ -1019,7 +1019,7 @@ while True:
     t['geom'] = unary_union([t['geom'], f['geom']])
     t['keys'] = sorted(set(t['keys']) | set(f['keys']))
     if f['geom'].area > t['geom'].area - f['geom'].area and id(t) not in keep_ids:
-        t['name'], t['key'] = f['name'], f['key']
+        t['name'], t['key'], t['rname'] = f['name'], f['key'], f.get('rname')
     final.pop(i)
     n_glued += 1
 print(f'  острова: вырезано из провинций {n_carved}, мелких приклеено {n_glued}, провинций {len(final)}')
@@ -1060,6 +1060,10 @@ for f in final:
 final.sort(key=lambda f: f['_sort'])
 for i, f in enumerate(final):
     f['id'] = i + 1
+sys.path.insert(0, HERE)
+import province_names
+province_names.dedupe_keys(final)   # ключ провинции уникален: правки названий привязаны к нему, а не к id
+for f in final:
     main = max(polys_of(f['geom']), key=lambda p: p.area)
     lab = polylabel(main, 0.3)
     f['lx'], f['ly'] = round(lab.x, 1), round(lab.y, 1)
@@ -1327,9 +1331,14 @@ def export_game(game):
                   f'build_provinces.py: {len(final)} провинций, границы 1914/1936/1939')
     for s in scenarios:
         s['mapVersion'] = mv
+    # названия: game/data/province_names.json + ручные правки province_names_overrides.json (tools/province_names.py)
+    from map_versions import load_migrations
+    pnames = province_names.build(final, [s['year'] for s in scenarios], game, mv, load_migrations(game), OUT)
+    for p in provinces:
+        p['name'] = pnames[p['key']]['name']
     data = {'mapVersion': mv, 'view': [VX, VY, VW, VH], 'idScale': IDS, 'provinces': provinces,
             'edges': edges, 'background': bg, 'graticule': ''.join(grat),
-            'countries': base, 'subjectTypes': subj_types, 'scenario': scenarios[0], 'scenarios': scenarios}
+            'countries': base, 'subjectTypes': subj_types, 'provinceNames': pnames, 'scenario': scenarios[0], 'scenarios': scenarios}
     with open(os.path.join(game, 'map_data.js'), 'w', encoding='utf-8') as fh:
         fh.write('// Сгенерировано tools/build_provinces.py. Провинции: Natural Earth admin-1; исторические границы: '
                  'historical-basemaps (GPL-3.0) с правками.\n')

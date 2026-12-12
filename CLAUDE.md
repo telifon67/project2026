@@ -1,17 +1,24 @@
 Проект: браузерная глобальная стратегия в духе Age of History 2. Репозиторий: telifon67/project2026.
 
 Структура:
-- game/ — игра (index.html, map_data.js, provinces.png, terrain.jpg), чистый JS + Canvas 2D, без сборки.
+- game/ — игра (index.html, map_data.js, provinces.png, terrain.jpg), чистый JS + Canvas 2D, без сборки. Шрифты — game/fonts/, библиотеки (earcut) — game/lib/.
 - game/data/countries.json — база всех государств игры (правится руками), game/data/flags/<tag>.png — картинки флагов. game/data/subject_types.json — типы зависимости [{id, name}] (дополняется руками).
-- tools/ — Python-генераторы данных карты (build_1939.py), зависимости в tools/requirements.txt.
+- tools/ — Python-генераторы данных карты (build_provinces.py, build_1939.py), зависимости в tools/requirements.txt. Исходные данные генератора — tools/sources/ (в git), обновление — tools/update_sources.py.
 - data_dl/ — исходные геоданные (world_1930.geojson, historical-basemaps).
 
 Архитектура (не ломать):
-- География отдельно от сценария. MAP_DATA = {view, idScale, provinces[{id,key,name,rgb,d,lx,ly,area,nb}], edges, background, graticule, countries, subjectTypes, scenario, scenarios}.
+- География отдельно от сценария. MAP_DATA = {view, idScale, provinces[{id,key,name,rgb,d,lx,ly,area,nb}], edges, background, graticule, countries, subjectTypes, provinceNames, scenario, scenarios}.
 - База государств: game/data/countries.json = [{tag, name, short, color, flag}]; MAP_DATA.countries — её копия, которую генератор кладёт в map_data.js (для запуска без сервера).
 - Сценарий = {name, date, mapVersion, countries[{tag, name?, short?, color?, flag?, custom?, overlord?, subjectType?}], owners{provinceId: tag}}. Страна сценария — ссылка на базу по tag; name/short/color/flag в сценарии переопределяют базу. Страны, созданные игроком, хранятся только в сценарии (custom: true, все поля). Границы стран не хранятся, а выводятся из owners. Зависимая страна: overlord — tag сюзерена из этого же сценария, subjectType — id из subject_types.json; зависимость может быть многоуровневой, циклы отбрасываются при загрузке.
 - provinces.png — служебная карта ID (уникальный цвет на провинцию) для кликов.
 - map_data.js и provinces.png только генерируются скриптами из tools/, руками не редактируются.
+
+Офлайн и данные:
+- Игра работает полностью офлайн: никаких запросов в интернет и внешних API. Шрифты (Russo One, PT Sans, OFL) лежат в game/fonts/ и подключены через fonts/fonts.css (@font-face), библиотеки — в game/lib/. Новые шрифты, библиотеки и картинки — только локальными файлами, без CDN. Проверка: DevTools → Network → Offline, игра выглядит и работает так же.
+- Игра читает только свои файлы: map_data.js, provinces.png, terrain.jpg, data/*.json (через сервер; без сервера — копии в map_data.js).
+- Генератор тоже работает без интернета: исходные данные в tools/sources/ (сжатый GeoJSON: Natural Earth admin-1 и populated places, historical-basemaps 1914 и 1938, только объекты в окне карты, геометрия не изменена) и data_dl/world_1930.geojson. Источники и лицензии — tools/sources/README.md. Скачивание — только отдельной командой python tools/update_sources.py (кэш в tools/data/, не в git).
+- Названия провинций: game/data/province_names.json = {ключ: {name, region, names: {"1936": ..., "1939": ...}}} — пишет генератор (tools/province_names.py). Ручные правки — game/data/province_names_overrides.json в том же формате (любые поля); генератор его только читает и никогда не перезаписывает, правки важнее сгенерированного. Итог кладётся в MAP_DATA.provinceNames и provinces[].name; игра берёт название по году сценария (scen.year).
+- Ключ провинции (provinces[].key) — стабильный, не id: код admin-1 Natural Earth + «#N» (часть поделённой единицы), «@код» (остров), «~N» (совпадение). Ключи каждой версии карты — game/map_history/keys_v<N>.json. При новой версии карты правки со старыми ключами переносятся по таблице миграции (ключ → id → id → ключ), перенесённые — в tools/out/province_names_overrides.migrated.json (заменить ими файл правок вручную), потерянные генератор печатает списком. Тест: python tools/test_province_names.py.
 
 Как добавить государство в базу:
 1. Добавить строку в массив game/data/countries.json: {"tag": "XXX", "name": "Полное название", "short": "Короткое", "color": "#rrggbb", "flag": {...}}. tag — уникальные 3 латинские заглавные буквы.

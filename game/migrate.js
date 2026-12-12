@@ -48,7 +48,52 @@
     return a > b;
   }
 
-  const api = {migrateOwners, AMBIGUOUS};
+  // Данные провинций {id: {population, development, infrastructure}} версии from → версии to.
+  // Пересечение старой o и новой n = доля o в back[n] × площадь n. Население старой провинции делится между
+  // новыми пропорционально площади пересечения (наибольшие остатки — сумма сохраняется точно);
+  // развитость и инфраструктура — средние старых значений, взвешенные по площади пересечения.
+  // areaOf(id) — площадь провинции текущей (последней) версии; для промежуточных версий площади нет — берётся 1.
+  function migrateProvinces(provs, from, to, migrations, areaOf) {
+    const steps = (migrations && migrations.steps) || [];
+    let cur = {};
+    for (const k in provs) cur[String(k)] = provs[k];
+    let v = from;
+    while (v < to) {
+      const st = steps.find(s => s.from === v);
+      if (!st) throw new Error('Нет таблицы соответствия для версии карты ' + v);
+      const last = st.to === to, inter = new Map(), byNew = {};   // inter: старый id → [[новый id, площадь]]
+      for (const n in st.back) {
+        const an = last && areaOf ? (areaOf(+n) || 0) : 1;
+        for (const [o, share] of st.back[n]) {
+          const w = share * an;
+          if (!(w > 0)) continue;
+          if (!inter.has(String(o))) inter.set(String(o), []);
+          inter.get(String(o)).push([n, w]);
+          (byNew[n] = byNew[n] || []).push([String(o), w]);
+        }
+      }
+      const pop = {};
+      for (const [o, parts] of inter) {
+        const p = cur[o]; if (!p) continue;
+        const total = Math.max(0, Math.round(+p.population || 0)), sw = parts.reduce((a, x) => a + x[1], 0);
+        const raw = parts.map(x => total * x[1] / sw), base = raw.map(Math.floor);
+        let rest = total - base.reduce((a, x) => a + x, 0);
+        raw.map((r, i) => [r - base[i], i]).sort((a, b) => b[0] - a[0]).slice(0, rest).forEach(([, i]) => base[i]++);
+        parts.forEach(([n], i) => { pop[n] = (pop[n] || 0) + base[i]; });
+      }
+      const nxt = {};
+      for (const n in byNew) {
+        let sw = 0, d = 0, f = 0;
+        for (const [o, w] of byNew[n]) { const p = cur[o]; if (!p) continue; sw += w; d += w * (+p.development || 1); f += w * (+p.infrastructure || 1); }
+        if (!sw) continue;   // новая суша без данных — заполнит игра
+        nxt[n] = {population: pop[n] || 0, development: Math.round(d / sw), infrastructure: Math.round(f / sw)};
+      }
+      cur = nxt; v = st.to;
+    }
+    return cur;
+  }
+
+  const api = {migrateOwners, migrateProvinces, AMBIGUOUS};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MapMigrate = api;
 })(typeof window !== 'undefined' ? window : this);

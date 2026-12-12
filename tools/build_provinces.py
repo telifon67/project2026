@@ -1340,6 +1340,17 @@ def export_game(game):
     city = cities_mod.assign(final, cities_mod.load_places(SOURCES, proj), years,
                              os.path.join(game, 'data', 'city_names_historical.json'), caps, OUT)
     pnames = province_names.build(final, years, game, mv, load_migrations(game), OUT, city)
+    # население, развитость, инфраструктура (tools/province_stats.py): в сценарий, provinces{id: {...}}
+    import province_stats as pstats
+    units = pstats.load_population(os.path.join(game, 'data', 'population_1936.json'))
+    pov = pstats.load_overrides(os.path.join(game, 'data', 'province_stats_overrides.json'))
+    stats, report, zone_of = pstats.compute(final, city, years, proj, units, pov)
+    pstats.write_report(os.path.join(OUT, 'province_stats.txt'), final, stats, report, zone_of, units)
+    for s in scenarios:
+        s['provinces'] = {str(i): v for i, v in sorted(stats[s['year']].items())}
+        print(f'  [население] {s["year"]}: {sum(v["population"] for v in stats[s["year"]].values()):,} чел.'.replace(',', ' '))
+    global PSTATS
+    PSTATS = stats
     cap_keys = cities_mod.find_capitals(base, pnames)
     print(f'  [столицы] найдено: {len(cap_keys)} из {len(base)}')
     for p in provinces:
@@ -1356,6 +1367,7 @@ def export_game(game):
     return edges, rgb
 
 
+PSTATS = None
 GAME_EDGES = export_game(GAME)[0] if GAME else None
 
 if ARGS.no_images:
@@ -1493,6 +1505,19 @@ if _pn and os.path.exists(_pn):
         dr.text((x + 5, y), n, fill=(170, 0, 0) if hist else (0, 0, 0), font=fnt, anchor='lm', stroke_width=2,
                 stroke_fill=(255, 255, 255))
     img.save(os.path.join(OUT, 'debug_cities.png'), optimize=True)
+# население и развитость провинций 1936 (tools/province_stats.py) — цвета как в режимах карты игры
+if PSTATS:
+    import province_stats as pstats
+    st = PSTATS[1936]
+    img = render(3, fill=lambda f: hexrgb(pstats.pop_color(st[f['id']]['population'], f['area'])), thick='owner_1936',
+                 title='Плотность населения 1936, чел./км² (ступени: ' + ', '.join(map(str, pstats.POP_STEPS)) + ')')
+    img.save(os.path.join(OUT, 'debug_population.png'), optimize=True)
+    img = render(3, fill=lambda f: hexrgb(pstats.DEV_RAMP[st[f['id']]['development'] - 1]),
+                 labels=lambda f: str(st[f['id']]['development']), thick='owner_1936', title='Развитость 1936 (1–10)')
+    img.save(os.path.join(OUT, 'debug_development.png'), optimize=True)
+    img = render(3, fill=lambda f: hexrgb(pstats.DEV_RAMP[st[f['id']]['infrastructure'] - 1]),
+                 labels=lambda f: str(st[f['id']]['infrastructure']), thick='owner_1936', title='Инфраструктура 1936 (1–10)')
+    img.save(os.path.join(OUT, 'debug_infrastructure.png'), optimize=True)
 # границы для игры (edges): серые — внутри одного владельца 1936, чёрные — между владельцами, синие — берег
 if GAME_EDGES:
     S = 3

@@ -105,6 +105,7 @@
       me: opts.me || null,
       countries: JSON.parse(JSON.stringify((scen && scen.countries) || [])),
       owners: {...((scen && scen.owners) || {})},
+      provinces: JSON.parse(JSON.stringify((scen && scen.provinces) || {})),   // население, развитость, инфраструктура
       pending: [],      // приказы, отданные после начала текущего тика; применяются в начале следующего
       nextCmd: 1,
     };

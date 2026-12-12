@@ -25,7 +25,8 @@ LON0, LAT0, R, proj() и VX, VY, VW, VH. Координаты в geojson — в 
 Шаг 4–5 (экспорт в игру):
  10) острова: 12 крупных (KEEP_ISLANDS) — отдельные провинции, мелкие — к ближайшей провинции своей ячейки;
  11) пишет game/map_data.js (прежний формат MAP_DATA + edges — общие участки границ соседей, b = 0 для
-     берега, + scenarios 1936 и 1939; scenario = 1936) и game/provinces.png, вызывает map_versions.register();
+     берега, + countries — копия базы game/data/countries.json, + scenarios 1936 и 1939 со странами-ссылками
+     по tag; scenario = 1936) и game/provinces.png, вызывает map_versions.register();
      tools/out/debug_edges.png — картинка границ.
 
 Запуск из корня проекта: python tools/build_provinces.py
@@ -1147,30 +1148,18 @@ with open(os.path.join(OUT, 'provinces_balanced.geojson'), 'w', encoding='utf-8'
 GAME = ARGS.game or (None if ARGS.out else os.path.join(ROOT, 'game'))
 IDS = 3                      # пикселей служебной карты на единицу карты
 SCEN_DATES = {1936: ('Европа 1936', '1 января 1936'), 1939: ('Европа 1939', '1 сентября 1939')}
-# Страны, которых нет в сценарии build_1939.py: (название, цвет, флаг [тип, цвета...]).
-EXTRA_COUNTRIES = {
-    'AUT': ('Австрия', '#e9e2c4', ['h', '#ed2939', '#ffffff', '#ed2939']),
-    'CZE': ('Чехословакия', '#5f87b8', ['czech', '#ffffff', '#d7141a', '#11457e']),
-    'ALB': ('Албания', '#b0485a', ['plain', '#e41e20']),
-    'AND': ('Андорра', '#c9a0d0', ['v', '#10069f', '#fedf00', '#d50032']),
-    'EGY': ('Египет', '#d8c38a', ['crescent', '#0d7a3a', '#ffffff']),
-    'SYR': ('Сирия и Ливан (мандат Франции)', '#7fa3d8', ['h', '#007a3d', '#ffffff', '#000000']),
-    'PAL': ('Палестина (мандат Великобритании)', '#e08a8a', ['uk', '#012169', '#ffffff', '#c8102e']),
-    'IRQ': ('Ирак', '#8fb0a0', ['h', '#000000', '#ffffff', '#007a3d']),
-    'PER': ('Иран', '#b9c97a', ['h', '#239f40', '#ffffff', '#da0000']),
-    'SAU': ('Саудовская Аравия', '#a3a35f', ['plain', '#006c35']),
-    'KUW': ('Кувейт', '#c0a0c0', ['plain', '#ce1126']),
-    'TRJ': ('Трансиордания', '#d9a0a0', ['h', '#000000', '#ffffff', '#007a3d']),
-}
+# База государств игры — game/data/countries.json (правится руками, см. README). Сценарии ссылаются на страны
+# по tag; база целиком кладётся и в map_data.js (MAP_DATA.countries), чтобы игра работала и без веб-сервера.
+COUNTRIES_JSON = os.path.join(ROOT, 'game', 'data', 'countries.json')
 
 
-def scen_countries():
-    """Страны, цвета и флаги текущего сценария игры: SCEN_COUNTRIES из build_1939.py (без запуска скрипта)."""
-    src = open(os.path.join(HERE, 'build_1939.py'), encoding='utf-8').read()
-    for n in ast.parse(src).body:
-        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'SCEN_COUNTRIES' for t in n.targets):
-            return {c: (name, col, flag) for c, name, col, flag in ast.literal_eval(n.value)}
-    sys.exit('В build_1939.py не найден SCEN_COUNTRIES')
+def load_countries():
+    base = json.load(open(COUNTRIES_JSON, encoding='utf-8'))
+    tags = [c['tag'] for c in base]
+    dup = {t for t in tags if tags.count(t) > 1}
+    if dup:
+        sys.exit(f'В {COUNTRIES_JSON} повторяются теги: {", ".join(sorted(dup))}')
+    return base
 
 
 def ring_pts(r):
@@ -1288,24 +1277,19 @@ def export_game(game):
                   'd': path_of(rings[f['id']]), 'lx': f['lx'], 'ly': f['ly'], 'area': f['area'],
                   'nb': sorted(nb[f['id']])} for f in final]
 
-    # сценарии 1936 и 1939
-    base = scen_countries()
-    known = {**{t: (n, c, None) for t, (n, c) in TAGS.items()}, **EXTRA_COUNTRIES, **base}
-    order = list(base) + [t for t in EXTRA_COUNTRIES if t not in base]
+    # сценарии 1936 и 1939: страны — ссылки на базу по tag, порядок — как в базе
+    base = load_countries()
+    order = [c['tag'] for c in base]
     scenarios = []
     for y in (1936, 1939):
         owners = {str(f['id']): f[f'owner_{y}'] for f in final}
         present = set(owners.values())
-        tags = [t for t in order if t in present] + sorted(present - set(order))
-        cs = []
-        for t in tags:
-            n, col, fl = known.get(t, (t, '#888888', None))
-            fl = fl or ['plain', col]
-            cs.append({'id': t, 'name': n, 'color': col, 'flag': {'type': fl[0], 'colors': list(fl[1:])}})
+        missing = sorted(present - set(order))
+        cs = [{'tag': t} for t in order if t in present]
+        cs += [{'tag': t, 'name': t, 'color': '#888888', 'flag': {'type': 'plain', 'colors': ['#888888']}, 'custom': True} for t in missing]
         name, date = SCEN_DATES[y]
         scenarios.append({'name': name, 'date': date, 'year': y, 'countries': cs, 'owners': owners})
-        print(f'  сценарий {y}: государств {len(cs)}' +
-              (f', без цвета и флага: {", ".join(t for t in tags if t not in known)}' if any(t not in known for t in tags) else ''))
+        print(f'  сценарий {y}: государств {len(cs)}' + (f', нет в базе стран: {", ".join(missing)}' if missing else ''))
 
     grat = []
     for lo in range(-30, 70, 10):
@@ -1324,7 +1308,7 @@ def export_game(game):
         s['mapVersion'] = mv
     data = {'mapVersion': mv, 'view': [VX, VY, VW, VH], 'idScale': IDS, 'provinces': provinces,
             'edges': edges, 'background': bg, 'graticule': ''.join(grat),
-            'scenario': scenarios[0], 'scenarios': scenarios}
+            'countries': base, 'scenario': scenarios[0], 'scenarios': scenarios}
     with open(os.path.join(game, 'map_data.js'), 'w', encoding='utf-8') as fh:
         fh.write('// Сгенерировано tools/build_provinces.py. Провинции: Natural Earth admin-1; исторические границы: '
                  'historical-basemaps (GPL-3.0) с правками.\n')

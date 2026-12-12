@@ -23,8 +23,12 @@ LON0, LAT0, R, proj() и VX, VY, VW, VH. Координаты в geojson — в 
      debug_owners_<год>.png, debug_zoom_<регион>.png.
 
 Запуск из корня проекта: python tools/build_provinces.py
+Параметры (для опытов и tools/test_migration.py):
+  --min-scale K, --max-scale K  — умножить MIN_AREA / MAX_AREA всех регионов на K;
+  --out DIR                     — куда писать результаты вместо tools/out;
+  --no-images                   — не рисовать картинки шага 2–3 (быстрее).
 """
-import ast, json, math, os, sys, urllib.request
+import argparse, ast, json, math, os, sys, urllib.request
 import numpy as np
 import shapely
 import geopandas as gpd
@@ -58,6 +62,18 @@ REGIONS = {
     'desert': ('Пустыни (Сахара, Аравия, Сирийская)',           1500,     6000),
     'sparse': ('Малонаселённые: Урал, Сибирь, Ср. Азия, Крайний Север, Гренландия', 900, 3000),
 }
+_ap = argparse.ArgumentParser(description='Провинции карты: Natural Earth admin-1 + исторические границы')
+_ap.add_argument('--min-scale', type=float, default=1.0, help='множитель MIN_AREA всех регионов')
+_ap.add_argument('--max-scale', type=float, default=1.0, help='множитель MAX_AREA всех регионов')
+_ap.add_argument('--out', default=None, help='папка результатов (по умолчанию tools/out)')
+_ap.add_argument('--no-images', action='store_true', help='не рисовать картинки шага 2–3')
+ARGS = _ap.parse_args()
+if ARGS.out:
+    OUT = os.path.abspath(ARGS.out)
+if ARGS.min_scale != 1 or ARGS.max_scale != 1:
+    REGIONS = {k: (t, round(mn * ARGS.min_scale), round(mx * ARGS.max_scale)) for k, (t, mn, mx) in REGIONS.items()}
+    print('Размеры провинций изменены:', ', '.join(f'{k} {mn}–{mx}' for k, (_, mn, mx) in REGIONS.items()))
+
 # Контуры регионов (долгота, широта); всё, что не попало ни в один, — Европа. Проверка идёт по порядку.
 REGION_SHAPES = {
     'desert': [
@@ -1001,6 +1017,10 @@ with open(os.path.join(OUT, 'provinces_balanced.geojson'), 'w', encoding='utf-8'
                'years': HIST_YEARS,
                'countries': {t: {'name': n, 'color': c} for t, (n, c) in TAGS.items()},
                'features': feats}, fh, ensure_ascii=False, separators=(',', ':'))
+
+if ARGS.no_images:
+    print(f'Сохранено: {OUT}/provinces_balanced.geojson, stats.txt, slivers.txt (картинки пропущены)')
+    sys.exit(0)
 
 # ---------------------------------------------------------------- картинки
 FONT_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
